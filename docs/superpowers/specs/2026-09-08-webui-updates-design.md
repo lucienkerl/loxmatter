@@ -642,6 +642,15 @@ removed as well: cleaning up after that night left 294 MB, less than one
 image, so a prune that only ran after a successful build would never have
 been reached. Backups keep their ten.
 
+*Amended 2026-12-01:* published images are pruned too. Every stable update
+pulls about 1 GB and nothing removed the version it replaced, so the
+maintainer's 14 GB card filled up between two runs of the host's weekly
+cleanup. After a successful update every tag of the bridge image but the
+one just deployed is removed, followed by `docker image prune -f` for the
+dangling layers. No predecessor is kept: a published version can always be
+pulled again, and the rollback that needs it has already been ruled out
+once the pass reaches "done". `local-*` tags keep their own rule above.
+
 ### What does not change
 
 The stable channel. It pulls published images, from the fixed repository,
