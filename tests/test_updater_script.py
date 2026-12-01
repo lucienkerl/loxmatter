@@ -1424,8 +1424,14 @@ def test_a_dev_build_first_removes_every_local_image_but_the_running_one(updater
 
 def _published_images_stub(updater, tags: list[str]) -> None:
     """Point the docker stub's `docker images` answer at `tags`, for the
-    published-image prune tests below."""
-    images_case = 'printf "%s\\n" ' + " ".join(f'"{tag}"' for tag in tags) + " ;; "
+    published-image prune tests below. The dev-channel prune's own
+    `reference=<image>:local-*` query gets only the `local-*` subset, the
+    way a real `docker images` filters, so its two-newest rule does not
+    remove published tags these tests expect the new rule to decide on."""
+    local = [tag for tag in tags if tag.startswith("local-")]
+    every = 'printf "%s\\n" ' + " ".join(f'"{tag}"' for tag in tags)
+    only_local = 'printf "%s\\n" ' + " ".join(f'"{tag}"' for tag in local) if local else ":"
+    images_case = f'case "$*" in *:local-*) {only_local} ;; *) {every} ;; esac ;; '
     docker_path = updater.bindir / "docker"
     docker_path.write_text(_docker_stub_source(images_case=images_case), encoding="utf-8")
     docker_path.chmod(0o755)
