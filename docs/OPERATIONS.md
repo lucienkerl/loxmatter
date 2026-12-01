@@ -128,6 +128,14 @@ docker exec loxmatter-updater ls -la /data/backups/
 The ten most recent are kept; older ones are pruned automatically after
 each successful update.
 
+**Old images** go after each successful update as well. Every version of
+the bridge image but the one now running is removed, and so are untagged
+(dangling) images no container uses. A stable update downloads about
+1 GB, and without this the previous versions stayed on the SD card until
+someone cleaned up by hand. Nothing is removed after a failed update: the
+rollback needs the previous image. An older release can always be
+downloaded again.
+
 **The database is deliberately not rolled back together with the image.**
 An older loxmatter binary starts up fine on a newer database schema — it
 simply does not read or write whatever the newer version added — so
@@ -214,8 +222,9 @@ look wrong otherwise and are not:
   pull` cannot silently replace a local build, and `docker images` is
   never ambiguous about where a layer came from.
 
-The last ten locally built images are kept and older ones removed, the
-same rule the backups follow. Without it an SD card would fill one
+The two newest locally built images are kept, the running one and its
+predecessor, and older ones removed. Unlike a published version, a local
+build cannot be downloaded again. Without this an SD card would fill one
 update at a time.
 
 Going back to **Stable** downloads a published version again and is a

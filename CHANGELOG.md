@@ -8,6 +8,15 @@ people who don't know the code.
 
 ## [Unreleased]
 
+### Changed
+
+- **Updates no longer fill up the SD card.** Each update downloads about
+  1 GB, and the version it replaced stayed on the card. After a successful
+  update the updater now removes the older versions and leftover image
+  layers no container uses. After a failed update it keeps them, because
+  going back needs the previous version. This needs the updater refresh
+  that System → Version offers after this update.
+
 ## [0.9.0] — 2026-11-25
 
 ### Changed

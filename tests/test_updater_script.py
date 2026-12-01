@@ -1422,6 +1422,72 @@ def test_a_dev_build_first_removes_every_local_image_but_the_running_one(updater
     assert not any("local-cafefeed" in call for call in removed_before)
 
 
+def _published_images_stub(updater, tags: list[str]) -> None:
+    """Point the docker stub's `docker images` answer at `tags`, for the
+    published-image prune tests below."""
+    images_case = 'printf "%s\\n" ' + " ".join(f'"{tag}"' for tag in tags) + " ;; "
+    docker_path = updater.bindir / "docker"
+    docker_path.write_text(_docker_stub_source(images_case=images_case), encoding="utf-8")
+    docker_path.chmod(0o755)
+
+
+def test_a_stable_update_removes_the_published_images_it_replaced(updater):
+    """2026-12-01: every stable update pulls about 1 GB, and nothing removed
+    the version it replaced - the maintainer's 14 GB card filled up long
+    before the host's weekly cleanup ran. After a successful update every
+    tag of the bridge image but the one just deployed goes, the `stable`
+    alias included, and the dangling layers with it.
+
+    `local-*` tags are left to the dev-channel rule, which keeps a
+    predecessor; `<none>` is not a tag `docker rmi` can be given.
+
+    Bite-checked by removing the new loop: this test then fails on the
+    "docker rmi ... 0.2.0" assertion."""
+    _published_images_stub(updater, ["0.3.0", "0.2.0", "0.1.0", "stable", "local-t01", "<none>"])
+    _write_request(updater, target="0.3.0")
+    _, calls, state = updater()
+    assert state["phase"] == "done"
+    assert "docker images --filter reference=ghcr.io/lucienkerl/loxmatter:* --format {{.Tag}}" in (
+        calls
+    )
+    for tag in ("0.2.0", "0.1.0", "stable"):
+        assert f"docker rmi ghcr.io/lucienkerl/loxmatter:{tag}" in calls
+    for tag in ("0.3.0", "local-t01", "<none>"):
+        assert f"docker rmi ghcr.io/lucienkerl/loxmatter:{tag}" not in calls
+    assert "docker image prune -f" in calls.splitlines()
+
+
+def test_published_images_are_removed_only_after_the_new_one_is_running(updater):
+    """The order matters: the predecessor is the image the rollback
+    recreates if the new version never turns healthy, so it may only go
+    once the pass has reached "done".
+
+    Bite-checked by moving the new loop ahead of `compose up`: the rmi
+    of 0.2.0 then precedes the recreate."""
+    _published_images_stub(updater, ["0.3.0", "0.2.0"])
+    _write_request(updater, target="0.3.0")
+    _, calls, _ = updater()
+    lines = calls.splitlines()
+    up_at = max(i for i, line in enumerate(lines) if _is_compose_call(line, "up"))
+    rmi_at = lines.index("docker rmi ghcr.io/lucienkerl/loxmatter:0.2.0")
+    assert up_at < rmi_at
+
+
+def test_a_rolled_back_update_keeps_the_published_images(unhealthy_service):
+    """The rollback recreates the previous version from the image already
+    on disk; removing it on the failure path would turn a rollback into a
+    download, or into nothing at all without a network.
+
+    Bite-checked by running the new loop before the health check: 0.2.0
+    is then removed although the pass ends "failed"."""
+    _published_images_stub(unhealthy_service, ["0.3.0", "0.2.0"])
+    _write_request(unhealthy_service, target="0.3.0")
+    _, calls, state = unhealthy_service()
+    assert state["phase"] == "failed"
+    assert not any(line.startswith("docker rmi") for line in calls.splitlines()), calls
+    assert "docker image prune -f" not in calls.splitlines()
+
+
 def test_a_dev_channel_rollback_rebuilds_the_previous_commit(unhealthy_service):
     """ "The rollback rebuilds" (design addendum, 2026-09-10): a locally
     built predecessor is not guaranteed to still be in the image store
