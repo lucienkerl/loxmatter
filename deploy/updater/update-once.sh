@@ -2173,6 +2173,37 @@ if [ "$RECREATE_OK" = true ]; then
       | tail -n +3 \
       | while read -r old_tag; do docker rmi "$IMAGE:$old_tag" >/dev/null 2>&1 || true; done
 
+    # Published images get the same treatment (2026-12-01, measured on
+    # the maintainer's Pi): every stable update pulls about 1 GB, and
+    # nothing here removed the version it replaced - a weekly cleanup on
+    # the host came far too late for a 14 GB card that needs that
+    # gigabyte free again before the next update.
+    #
+    # Every tag of $IMAGE except the one this pass just deployed goes,
+    # including an alias such as `stable` that .env no longer names. No
+    # predecessor is kept, unlike the `local-*` rule above: a published
+    # version can always be pulled again from the registry, and the
+    # automatic rollback, the only thing here that needs the previous
+    # image, has already been ruled out by reaching this point. `local-*`
+    # tags are left to the rule above, which keeps a predecessor because
+    # a local build cannot be downloaded again. `docker rmi` without -f
+    # refuses an image a container still uses; for an image with several
+    # tags it only removes the one tag, so the image just deployed cannot
+    # lose its last name here even if another tag points at it.
+    #
+    # Then the dangling images, the untagged layers a re-pulled alias or
+    # a rebuilt `local-*` tag leaves behind. `docker image prune` without
+    # `-a` only ever touches images with no tag at all that no container
+    # uses, never anything a running stack could still need.
+    docker images --filter "reference=$IMAGE:*" --format '{{.Tag}}' 2>/dev/null \
+      | while read -r old_tag; do
+        case "$old_tag" in
+          "$IMAGE_TAG" | local-* | "<none>" | "") continue ;;
+        esac
+        docker rmi "$IMAGE:$old_tag" >/dev/null 2>&1 || true
+      done
+    docker image prune -f >/dev/null 2>&1 || true
+
     # A previous pass may have left this behind; a clean success means
     # the story it told is over. Written even though nothing here reads
     # it back - the file exists for a human on the other end of an SSH
