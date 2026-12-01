@@ -8,6 +8,16 @@ people who don't know the code.
 
 ## [Unreleased]
 
+### Fixed
+
+- **A device in pairing mode shows once in the commissioning dialog.** Some
+  devices, IKEA's among them, change their Bluetooth address while they
+  advertise. A scan that caught both addresses showed the device as two
+  cards, and its numeric code then "matched 2 devices nearby". The dialog
+  now recognises the device by product and discriminator, and a card
+  follows its device to the new address. A removed card also stays removed
+  when its device changes address.
+
 ## [0.9.0] — 2026-11-25
 
 ### Changed

@@ -971,6 +971,82 @@ async def test_a_code_for_a_removed_device_brings_its_card_back(h):
     assert card.advert_address == "AA:01"
 
 
+async def test_one_device_under_two_addresses_makes_one_card(h):
+    """1 December 2026: a MYGGSPRAY motion sensor showed as two cards side
+    by side, and its numeric code "matched 2 devices nearby". It had changed
+    its Bluetooth address during the scan, and BlueZ held the advert under
+    both: same vendor, product and discriminator.
+
+    Fault to prove it: match only by address in `_refresh_known`."""
+    h.scanner.adverts = [
+        advert("AA:01", 3840, KAJPLATS_E27, -69),
+        advert("AA:02", 3840, KAJPLATS_E27, -72),
+    ]
+    assert await h.session.scan()
+
+    cards = h.session.view()["cards"]
+    assert [(c["state"], c["rssi"]) for c in cards] == [("found", -69)]
+    card = await h.session.add_code(MANUAL_CODE, None)
+    assert card.id == cards[0]["id"]
+    assert card.state == "ready"
+
+
+async def test_two_devices_of_one_product_stay_two_cards(h):
+    h.scanner.adverts = [
+        advert("AA:01", 3840, KAJPLATS_E27, -69),
+        advert("AA:02", 3841, KAJPLATS_E27, -72),
+    ]
+    assert await h.session.scan()
+
+    assert len(h.session.view()["cards"]) == 2
+
+
+async def test_a_found_card_follows_its_device_to_a_new_address(h):
+    """The next scan sees the device only under its new address: the card
+    moves there instead of a new card appearing and the old one going."""
+    h.scanner.adverts = [advert("AA:01", 3840, KAJPLATS_E27, -60)]
+    assert await h.session.scan()
+    before = h.session.view()["cards"][0]
+    h.scanner.adverts = [advert("AA:09", 3840, KAJPLATS_E27, -58)]
+
+    assert await h.session.scan()
+
+    cards = h.session.view()["cards"]
+    assert [(c["id"], c["rssi"]) for c in cards] == [(before["id"], -58)]
+    card = await h.session.add_code(QR_CODE, None)
+    assert card.advert_address == "AA:09"
+
+
+async def test_a_removed_device_stays_gone_after_changing_its_address(h):
+    h.scanner.adverts = [advert("AA:01", 3840, KAJPLATS_E27, -60)]
+    assert await h.session.scan()
+    h.session.remove(h.session.view()["cards"][0]["id"])
+    h.scanner.adverts = [advert("AA:09", 3840, KAJPLATS_E27, -60)]
+
+    assert await h.session.scan()
+
+    assert h.session.view()["cards"] == []
+    card = await h.session.add_code(QR_CODE, None)
+    assert card.state == "ready"
+    assert card.advert_address == "AA:09"
+
+
+async def test_a_commissioned_device_put_back_in_pairing_mode_gets_a_new_card(h):
+    """Same identity as a finished card, but that card is a device in the
+    store now - a reset device advertising again is a new card."""
+    card = await ready_card(h, "AA:01", 3840, KAJPLATS_E27, -60, QR_CODE, name="Flur")
+    await h.session.start()
+    await idle(h)
+    assert card_view(h, card.id)["state"] == "done"
+    h.clock.now += 120
+    h.scanner.adverts = [advert("AA:09", 3840, KAJPLATS_E27, -60)]
+
+    assert await h.session.scan()
+
+    states = sorted(c["state"] for c in h.session.view()["cards"])
+    assert states == ["done", "found"]
+
+
 async def test_clearing_the_list_keeps_found_cards_from_coming_back(h):
     h.scanner.adverts = [advert("AA:01", 3840, KAJPLATS_E27, -60)]
     assert await h.session.scan()

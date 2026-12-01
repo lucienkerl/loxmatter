@@ -146,6 +146,25 @@ class Card:
     candidates: list[str] = field(default_factory=list)
 
 
+Identity = tuple[int, int, int]
+
+
+def _identity(advert: MatterAdvert) -> Identity:
+    """What tells one device in pairing mode from another: vendor, product
+    and the full 12-bit discriminator - not the Bluetooth address.
+
+    IKEA devices change their address while they advertise (the KAJPLATS
+    lamps on 15 October 2026; a MYGGSPRAY motion sensor on 1 December 2026
+    showed as two cards side by side, -72 and -69 dBm, and its numeric code
+    "matched 2 devices nearby"). A scan that spans the change, or a BlueZ
+    entry not yet expired, then holds the same advertisement under two
+    addresses. Two different devices with the same product and the same
+    discriminator are possible, but one in 4096 for devices that pick it at
+    random - and the second one shows as soon as the first is commissioned
+    and stops advertising."""
+    return (advert.vendor_id, advert.product_id, advert.discriminator)
+
+
 class CodeRejected(Exception):
     """A request the session refuses. `detail` is translated, `status` the
     HTTP status the route answers with: 422 for an unusable code or a
@@ -218,12 +237,12 @@ class CommissioningSession:
         # (discriminator) and adopting a numeric-code card (vendor/product).
         self._adverts: dict[int, MatterAdvert] = {}
         # Devices whose card the user removed while they still advertise,
-        # by address, with their latest advert. A scan does not bring them
+        # by `_identity` (an address changes), with their latest advert. A scan does not bring them
         # back as a new `found` card - the dialog opens with a scan of its
         # own, and a removed card used to return with it. An entry ends when
         # its device stops advertising, or when a code that fits it is
         # added (see `_restore_dismissed`).
-        self._dismissed: dict[str, MatterAdvert] = {}
+        self._dismissed: dict[Identity, MatterAdvert] = {}
         self._next_id = 1
         self._queue: list[int] = []
         self._naming: list[int] = []
@@ -350,8 +369,9 @@ class CommissioningSession:
     async def _take_snapshot(self, snapshot: BluezSnapshot) -> None:
         async with self._results:
             self._latest = {advert.address for advert in snapshot.adverts}
-            for address in [a for a in self._dismissed if a not in self._latest]:
-                del self._dismissed[address]
+            seen = {_identity(advert) for advert in snapshot.adverts}
+            for identity in [i for i in self._dismissed if i not in seen]:
+                del self._dismissed[identity]
             for advert in snapshot.adverts:
                 await self._take_advert(advert)
             self._forget_unseen()
@@ -408,17 +428,38 @@ class CommissioningSession:
             self._adverts[card.id] = matches[0]
 
     def _refresh_known(self, advert: MatterAdvert) -> bool:
-        """Updates the card that already shows this device; False if none."""
+        """Updates the card that already shows this device; False if none.
+
+        By address first, then by `_identity`: a card not yet commissioned
+        whose device now advertises from another address is that device.
+        While its old address still advertises too (in the same scan), the
+        card keeps it and the other advert is the same device again; once
+        the old one is gone, the card moves onto the new address - except a
+        running card, whose address matter-server is connected to."""
         for card_id, known in self._adverts.items():
             if known.address == advert.address and card_id in self._cards:
                 self._adverts[card_id] = advert
                 self._cards[card_id].rssi = advert.rssi
                 return True
+        identity = _identity(advert)
+        for card_id, known in self._adverts.items():
+            card = self._cards.get(card_id)
+            if card is None or card.device_id is not None or _identity(known) != identity:
+                continue
+            if card.state != "running" and known.address not in self._latest:
+                self._adverts[card_id] = advert
+                card.advert_address = advert.address
+                card.rssi = advert.rssi
+            return True
         return False
 
     async def _take_advert(self, advert: MatterAdvert) -> None:
-        if advert.address in self._dismissed:
-            self._dismissed[advert.address] = advert
+        identity = _identity(advert)
+        if identity in self._dismissed:
+            # The first advert of the scan stays: the strongest, as
+            # `snapshot_from_objects` sorts them.
+            if self._dismissed[identity].address not in self._latest:
+                self._dismissed[identity] = advert
             return
         if self._refresh_known(advert):
             return
@@ -536,9 +577,9 @@ class CommissioningSession:
         after all, and without its card the code could only land in
         `not_nearby` next to a device that is advertising right there."""
         discriminator = discriminator_for(payload)
-        for address, advert in list(self._dismissed.items()):
-            if address in self._latest and discriminator.matches(advert.discriminator):
-                del self._dismissed[address]
+        for identity, advert in list(self._dismissed.items()):
+            if advert.address in self._latest and discriminator.matches(advert.discriminator):
+                del self._dismissed[identity]
                 await self._take_advert(advert)
 
     def _new_card(
@@ -612,7 +653,7 @@ class CommissioningSession:
         commissioned: a commissioned one stops advertising anyway."""
         advert = self._adverts.get(card.id)
         if advert is not None and card.device_id is None:
-            self._dismissed[advert.address] = advert
+            self._dismissed[_identity(advert)] = advert
 
     def _drop(self, card_id: int) -> None:
         card = self._cards.pop(card_id)
