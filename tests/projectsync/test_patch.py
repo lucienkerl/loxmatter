@@ -161,7 +161,9 @@ def _unchanged_signals() -> list[StoredSignal]:
     contains neither `updated` nor `new_signal`/`new_device` (see
     `tests/projectsync/test_diff.py`,
     `test_has_changes_is_false_when_everything_matches`)."""
-    return [_signal("d1_1_onoff", 1, title="Alter Titel")]
+    # "Alter Titel" in the file is a name the user chose, so it stays;
+    # loxmatter's own title for the signal is "Ein/Aus".
+    return [_signal("d1_1_onoff", 1)]
 
 
 def test_unchanged_plan_leaves_the_file_byte_identical(sample_project):
@@ -620,3 +622,20 @@ def test_patched_file_is_stable_when_synced_again(sample_project):
     ]
     assert unstable == []
     assert second_plan.has_changes is False
+
+
+def test_an_old_bare_input_title_is_renamed_once(sample_project):
+    """The sample file's `d1_1_onoff` carries "Alter Titel", a name the user
+    chose: it stays. A file written before 2026-12-01 instead carries the
+    bare signal title, which the sync replaces - and then leaves alone."""
+    device = _device(1, "Altes Geraet")
+    signals = [_signal("d1_1_onoff", 1)]
+    assert "Alter Titel" in _patch(build_index(sample_project), device, signals)
+
+    legacy = sample_project.replace('Title="Alter Titel"', 'Title="Ein/Aus"')
+    first = _patch(build_index(legacy), device, signals)
+    assert 'Title="Altes Geraet – Ein/Aus"' in first
+    assert 'Title="Ein/Aus"' not in first
+
+    second = build_plan(build_index(first), [device], {1: signals}, {1: []})
+    assert not second.has_changes

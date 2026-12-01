@@ -924,6 +924,9 @@ export.system.bridge_alive_comment:
 export.system.resync_title:
   en: "Resend all values"
   de: "Alle Werte neu senden"
+export.signals.input_title:
+  en: "{device_label} – {title}"
+  de: "{device_label} – {title}"
 export.signals.pulse_comment_suffix:
   en: "{comment} · pulse"
   de: "{comment} · Impuls"

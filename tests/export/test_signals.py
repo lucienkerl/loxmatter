@@ -107,7 +107,7 @@ def test_event_pulse_and_counter_title_and_comment_follow_the_current_language()
     pulse = next(i for i in inputs if i.key == "d3_1_press")
     counter = next(i for i in inputs if i.key == "d3_1_press_n")
     assert pulse.comment == "Taster · 1/6/0 · pulse"
-    assert counter.title == "d3_1_press counter"
+    assert counter.title == "Taster – d3_1_press counter"
     assert counter.comment == "Taster · 1/6/0 · counter"
 
     i18n.set_language("de")
@@ -115,7 +115,7 @@ def test_event_pulse_and_counter_title_and_comment_follow_the_current_language()
     pulse = next(i for i in inputs if i.key == "d3_1_press")
     counter = next(i for i in inputs if i.key == "d3_1_press_n")
     assert pulse.comment == "Taster · 1/6/0 · Impuls"
-    assert counter.title == "d3_1_press Zähler"
+    assert counter.title == "Taster – d3_1_press Zähler"
     assert counter.comment == "Taster · 1/6/0 · Zähler"
 
 
@@ -281,3 +281,32 @@ def test_the_template_lists_the_button_press_before_the_battery(tmp_path):
     keys = [i.key for i in inputs]
 
     assert keys.index(f"d{device_id}_1_press") < keys.index(f"d{device_id}_0_battery")
+
+
+def test_an_input_is_named_after_its_device_first():
+    """User report 2026-12-01: three motion sensors on one presence block
+    showed three inputs called "occupancy". The input's own title is what
+    Loxone shows on the block, so the device name has to be in it."""
+    inputs = to_inputs([signal("d1_1_occupancy")], 1, "Flur Bewegungsmelder")
+    assert inputs[0].title == "Flur Bewegungsmelder – d1_1_occupancy"
+    # The title it had before, so a sync can recognise and replace it.
+    assert inputs[0].previous_titles == ("d1_1_occupancy",)
+
+
+def test_an_event_pulse_and_counter_carry_the_device_name():
+    inputs = to_inputs(
+        [signal("d3_1_press", kind=SignalKind.EVENT, exportability=Exportability.DIGITAL)],
+        3,
+        "Taster Küche",
+    )
+    pulse = next(i for i in inputs if i.key == "d3_1_press")
+    counter = next(i for i in inputs if i.key == "d3_1_press_n")
+    assert pulse.title == "Taster Küche – d3_1_press"
+    assert counter.title == "Taster Küche – d3_1_press counter"
+    # Both languages: the file may have been written under either.
+    assert set(counter.previous_titles) == {"d3_1_press counter", "d3_1_press Zähler"}
+
+
+def test_a_device_without_a_name_keeps_the_bare_signal_title():
+    inputs = to_inputs([signal("d1_1_occupancy")], 1, "  ")
+    assert inputs[0].title == "d1_1_occupancy"

@@ -87,6 +87,38 @@ class LoxoneInput:
     # value (states and counters), "1" matches only the rising edge
     # (events).
     check_suffix: str = "\\v"
+    # Titles earlier loxmatter versions gave this input on their own - the
+    # bare signal title, before the device name came first (2026-12-01).
+    # A project sync replaces an existing object's title only when it is
+    # still one of these, so a name the user chose in Loxone Config stays.
+    previous_titles: tuple[str, ...] = ()
+
+
+def input_title(device_label: str, title: str) -> str:
+    """The name of a device's input in Loxone: the device first, then
+    what the signal is ("Flur Bewegungsmelder – occupancy").
+
+    The bare signal title was not enough (user report, 2026-12-01): an
+    input carries its own name onto every block it is wired to, and the
+    container's "Matter — <device>" stays behind in the periphery tree.
+    Three motion sensors on one presence block showed up as three inputs
+    called "occupancy", with no way to tell which of them had fired.
+
+    Without a label - a device not named yet - the signal title stands
+    alone rather than after a dangling dash."""
+    label = device_label.strip()
+    if not label:
+        return title
+    return i18n.t("export.signals.input_title", device_label=label, title=title)
+
+
+def _counter_titles(title: str) -> tuple[str, ...]:
+    """The counter title in every language, for `previous_titles`: the
+    file may have been written while the other language was active."""
+    return tuple(
+        template.format(title=title)
+        for template in i18n.all_templates("export.signals.counter_title_suffix")
+    )
 
 
 def to_inputs(
@@ -143,6 +175,7 @@ def to_inputs(
             continue
 
         comment = f"{device_label} · {signal.ref.path}"
+        title = input_title(device_label, signal.title)
 
         if signal.ref.kind is SignalKind.EVENT:
             emit(
@@ -151,21 +184,23 @@ def to_inputs(
                 # LoxoneInput).
                 LoxoneInput(
                     signal.key,
-                    signal.title,
+                    title,
                     i18n.t("export.signals.pulse_comment_suffix", comment=comment),
                     False,
                     "",
                     check_suffix="1",
+                    previous_titles=(signal.title,),
                 ),
                 f"the pulse of {signal.key!r}",
             )
             emit(
                 LoxoneInput(
                     f"{signal.key}_n",
-                    i18n.t("export.signals.counter_title_suffix", title=signal.title),
+                    i18n.t("export.signals.counter_title_suffix", title=title),
                     i18n.t("export.signals.counter_comment_suffix", comment=comment),
                     True,
                     "",
+                    previous_titles=_counter_titles(signal.title),
                 ),
                 f"the counter of {signal.key!r}",
             )
@@ -176,7 +211,14 @@ def to_inputs(
             # distinguish 1 and 0 (see LoxoneInput). The unit remains that
             # of the signal - a state has none.
             emit(
-                LoxoneInput(signal.key, signal.title, comment, True, unit_format(signal.unit)),
+                LoxoneInput(
+                    signal.key,
+                    title,
+                    comment,
+                    True,
+                    unit_format(signal.unit),
+                    previous_titles=(signal.title,),
+                ),
                 f"signal {signal.key!r}",
             )
 

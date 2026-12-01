@@ -10,6 +10,13 @@ people who don't know the code.
 
 ### Changed
 
+- **Loxone inputs carry the device name.** An input used to be called only
+  by what it measures, for example "occupancy". With several motion sensors
+  on one presence block you could not see which one had triggered. Inputs
+  are now called "Flur Bewegungsmelder – occupancy". The project sync
+  renames inputs that still carry the old automatic name; a name you gave
+  an input in Loxone Config stays as it is.
+
 - **Updates no longer fill up the SD card.** Each update downloads about
   1 GB, and the version it replaced stayed on the card. After a successful
   update the updater now removes the older versions and leftover image
