@@ -182,21 +182,13 @@ def test_title_collision_with_mismatched_key_is_possible_duplicate():
 def test_has_changes_is_false_when_everything_matches(sample_project):
     index = build_index(sample_project)
     device = _device(1, "Altes Geraet")
-    # "Ein/Aus" instead of "Alter Titel", so this test really checks the
-    # unchanged case.
+    # The file says "Alter Titel", loxmatter "Ein/Aus": a title the user
+    # chose in Loxone Config, which the sync leaves alone (design
+    # 2026-09-24, section 3.3). Before 2026-12-01 this test gave the signal
+    # the file's title to get there; a title equal to the bare signal title
+    # is now loxmatter's own old one, which a sync replaces.
     signal = _signal("d1_1_onoff", 1)
-    signal_matching_title = StoredSignal(
-        key=signal.key,
-        ref=signal.ref,
-        title="Alter Titel",
-        unit=signal.unit,
-        exportability=signal.exportability,
-        device_id=signal.device_id,
-        exported=signal.exported,
-        functional=signal.functional,
-        resend=signal.resend,
-    )
-    plan = build_plan(index, [device], {1: [signal_matching_title]}, {1: []})
+    plan = build_plan(index, [device], {1: [signal]}, {1: []})
     onoff = next(e for e in plan.entries if e.key == "d1_1_onoff")
     assert onoff.status == PlanStatus.UNCHANGED
     # "d9_9_verwaist" stays in the file but does not make has_changes true
@@ -412,5 +404,41 @@ def test_an_event_input_saved_by_loxone_config_without_analog_is_unchanged(sampl
     )
     plan = build_plan(build_index(project), [_device(1, "Taster")], {1: [press]}, {1: []})
     entry = next(e for e in plan.entries if e.key == "d1_1_press")
+    # Not a conflict, and `Analog` is not touched. The one change is the
+    # bare title "press" loxmatter wrote then, which now gets the device
+    # name in front of it (2026-12-01).
+    assert entry.status == PlanStatus.UPDATED
+    assert entry.changes == {"Title": ("press", "Taster – press")}
+
+
+def _occupancy(device_id: int) -> StoredSignal:
+    return dataclasses.replace(_signal(f"d{device_id}_1_occupancy", device_id), title="occupancy")
+
+
+def test_a_sync_puts_the_device_name_into_an_input_loxmatter_named():
+    """A project imported before 2026-12-01 has the bare "occupancy". That
+    title is still loxmatter's own, so the sync replaces it - otherwise
+    only motion sensors added from now on would be told apart."""
+    device = _device(4, "Flur Bewegungsmelder")
+    signal = _occupancy(4)
+    old = dataclasses.replace(to_inputs([signal], 4, "Flur Bewegungsmelder")[0], title="occupancy")
+    index = build_index(_project_with_inputs([old], device_label="Flur Bewegungsmelder"))
+
+    plan = build_plan(index, [device], {4: [signal]}, {4: []})
+
+    entry = next(e for e in plan.entries if e.key == "d4_1_occupancy")
+    assert entry.status == PlanStatus.UPDATED
+    assert entry.changes == {"Title": ("occupancy", "Flur Bewegungsmelder – occupancy")}
+
+
+def test_a_sync_keeps_an_input_name_the_user_chose_in_loxone_config():
+    device = _device(4, "Flur Bewegungsmelder")
+    signal = _occupancy(4)
+    renamed = dataclasses.replace(to_inputs([signal], 4, "x")[0], title="Bewegung Flur")
+    index = build_index(_project_with_inputs([renamed], device_label="Flur Bewegungsmelder"))
+
+    plan = build_plan(index, [device], {4: [signal]}, {4: []})
+
+    entry = next(e for e in plan.entries if e.key == "d4_1_occupancy")
     assert entry.status == PlanStatus.UNCHANGED
     assert entry.changes == {}

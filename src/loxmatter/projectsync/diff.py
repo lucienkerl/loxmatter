@@ -167,6 +167,18 @@ def _title_collision(cmds: Mapping[str, Element], prefix: str, title: str) -> bo
     )
 
 
+def _input_title_change(attrs: Mapping[str, str], entry: LoxoneInput) -> dict[str, tuple[str, str]]:
+    """The one case in which a sync writes an existing input's `Title`
+    (design 2026-12-01): the title is still one loxmatter itself gave the
+    input before the device name came first. Anything else - a name the
+    user chose in Loxone Config - is theirs and stays, which is why
+    `Title` is not among `MANAGED_INPUT_CMD_ATTRS`."""
+    old = attrs.get("Title", "")
+    if old != entry.title and old in entry.previous_titles:
+        return {"Title": (old, entry.title)}
+    return {}
+
+
 def _plan_inputs(
     index: ProjectIndex, device: StoredDevice, entries: Sequence[LoxoneInput]
 ) -> list[PlanEntry]:
@@ -176,7 +188,10 @@ def _plan_inputs(
     for entry in entries:
         existing = index.input_cmds.get(entry.key)
         if existing is None:
-            if has_existing_container and _title_collision(index.input_cmds, prefix, entry.title):
+            if has_existing_container and any(
+                _title_collision(index.input_cmds, prefix, title)
+                for title in (entry.title, *entry.previous_titles)
+            ):
                 status = PlanStatus.POSSIBLE_DUPLICATE
             else:
                 status = PlanStatus.NEW_SIGNAL if has_existing_container else PlanStatus.NEW_DEVICE
@@ -193,6 +208,7 @@ def _plan_inputs(
             continue
         desired = desired_input_cmd_attrs(entry)
         changes = _diff_managed_attrs(existing.attrs, desired, MANAGED_INPUT_CMD_ATTRS)
+        changes.update(_input_title_change(existing.attrs, entry))
         status = PlanStatus.UPDATED if changes else PlanStatus.UNCHANGED
         plan_entries.append(
             PlanEntry("input", device.id, device.label, entry.key, entry.title, status, changes)

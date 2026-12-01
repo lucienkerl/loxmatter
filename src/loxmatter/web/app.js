@@ -9587,7 +9587,9 @@ function app() {
     /** Display label for the attribute names from `entry.changes` - the
      * same keys as `MANAGED_INPUT_CMD_ATTRS`/`MANAGED_OUTPUT_CMD_ATTRS` in
      * `projectsync/schema.py`, plus `Address`/`Port` of a device's
-     * container (`diff._plan_containers`). Unknown names (should not
+     * container (`diff._plan_containers`) and `Title` of an input that
+     * still carries loxmatter's old bare name (`diff._input_title_change`).
+     * Unknown names (should not
      * happen) appear untranslated instead of vanishing. */
     projectSyncAttrLabel(attr) {
       const labels = {

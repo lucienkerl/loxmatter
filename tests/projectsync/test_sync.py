@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from loxmatter.export.commands import extract_commands
@@ -174,11 +175,12 @@ def test_a_title_renamed_in_loxone_config_survives_the_next_sync(tmp_path):
         port=7000,
         listen=8080,
     )
-    renamed = (
-        first.patched.decode("utf-8-sig")
-        .replace('Title="voltage"', 'Title="Spannung Küche"')
-        .replace('Title="toggle"', 'Title="Umschalten"')
-    )
+    # The input's title carries the device name in front (2026-12-01).
+    renamed = re.sub(
+        r'Title="[^"]* – voltage"',
+        'Title="Spannung Küche"',
+        first.patched.decode("utf-8-sig"),
+    ).replace('Title="toggle"', 'Title="Umschalten"')
     assert 'Title="Spannung Küche"' in renamed
     assert 'Title="Umschalten"' in renamed
 

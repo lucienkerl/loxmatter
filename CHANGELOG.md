@@ -8,6 +8,15 @@ people who don't know the code.
 
 ## [Unreleased]
 
+### Changed
+
+- **Loxone inputs carry the device name.** An input used to be called only
+  by what it measures, for example "occupancy". With several motion sensors
+  on one presence block you could not see which one had triggered. Inputs
+  are now called "Flur Bewegungsmelder – occupancy". The project sync
+  renames inputs that still carry the old automatic name; a name you gave
+  an input in Loxone Config stays as it is.
+
 ### Fixed
 
 - **A device in pairing mode shows once in the commissioning dialog.** Some
