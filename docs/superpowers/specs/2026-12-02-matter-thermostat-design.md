@@ -31,7 +31,8 @@ it - key, `/cmd`, dialog, export - is the existing option path.
 - **Write path.** `BridgeMatterClient.send` writes the attribute for a
   negative command ID. matter-server reports a refusal as a status in its
   answer; that becomes a `DeviceUnreachableError` (502).
-- **25 s instead of 10 s.** The valve polls every 10 s when idle.
+- **40 s instead of 10 s.** The valve polls every 10 s when idle. First 25 s,
+  until a write took 26 s on the device and was reported as failed.
 - **Newest value wins.** An option write has a slot in the command gate.
 - **Heating only.** A thermostat that also cools gets no options.
 - **`clusters.yaml`** names cluster 513 and scales temperature and setpoint.
@@ -53,7 +54,10 @@ back to the reported one.
 `Store.refresh_signals` runs when a source attaches, so a cluster named in
 an update reaches the signals of devices commissioned earlier.
 
-## 4. Not verified on hardware
+## 4. On hardware (2 December 2026)
 
-No value has been written to a real device yet. Whether the + and - buttons
-change the setpoint, and what cluster 0x117CFC01 does, is also open.
+Writes of setpoint and mode were accepted by the LILJEBAGGE. A setpoint
+change reported SetpointChangeSource 0 (manual), presumably its + button.
+Cluster 0x117CFC01 is IKEA's valve calibration (matterjs-server,
+`custom-clusters/src/clusters/ikea.ts`). Firmware 1.1.6 has the same
+attribute and command lists as 1.1.0: no valve position, no button event.
