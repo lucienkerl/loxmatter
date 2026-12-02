@@ -40,7 +40,12 @@ logger = logging.getLogger(__name__)
 
 Phase = Literal["searching", "found", "connected", "joined", "done", "failed"]
 Reason = Literal[
-    "not_found", "connection_lost", "no_thread_network", "matter_server_unreachable", "other"
+    "not_found",
+    "connection_lost",
+    "network_unreachable",
+    "no_thread_network",
+    "matter_server_unreachable",
+    "other",
 ]
 
 _ORDER: Final[dict[str, int]] = {
@@ -53,6 +58,11 @@ _ORDER: Final[dict[str, int]] = {
 }
 _HOUR_USEC: Final = 3600 * 1_000_000
 _NOT_FOUND: Final = "No commissionable device was discovered"
+# The whole setup over Bluetooth succeeded, including the device joining its
+# network, and matter-server then did not reach it there. Measured on 2 December
+# 2026: the border router's backbone interface was down, so Bluetooth held for
+# the full 4 min 15 s while the card blamed a broken Bluetooth connection.
+_NETWORK_UNREACHABLE: Final = "Operative reconnection with device failed"
 _CONNECTION_LOST: Final = ("No device could be commissioned", "unreachable")
 
 
@@ -100,6 +110,8 @@ def classify_failure(
     seen (the failure happened later, e.g. during PASE, and would be
     misreported as `not_found`), this fallback stays out of the way and
     the text-less case keeps falling through to `other` as before."""
+    if _NETWORK_UNREACHABLE in text:
+        return "network_unreachable"
     if any(marker in text for marker in _CONNECTION_LOST) or reached in ("found", "connected"):
         return "connection_lost"
     if _NOT_FOUND in text:

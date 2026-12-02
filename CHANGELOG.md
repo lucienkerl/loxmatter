@@ -26,6 +26,12 @@ people who don't know the code.
 
 ### Fixed
 
+- **A failed commissioning no longer blames Bluetooth for a network problem.**
+  If a device was set up over Bluetooth but could not be reached over the
+  network afterwards, the card said that the Bluetooth connection broke off,
+  and the same attempt ran a second time for six minutes. The card now names
+  the network and what to check, such as the Thread border router.
+
 - **A device in pairing mode shows once in the commissioning dialog.** Some
   devices, IKEA's among them, change their Bluetooth address while they
   advertise. A scan that caught both addresses showed the device as two

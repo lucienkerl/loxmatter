@@ -130,6 +130,8 @@ def _reason_detail(
         return i18n.t("web.devices.commission_reason_not_found", discriminator=discriminator.value)
     if reason == "connection_lost":
         return i18n.t("web.devices.commission_reason_connection_lost")
+    if reason == "network_unreachable":
+        return i18n.t("web.devices.commission_reason_network_unreachable")
     return str(exc)
 
 

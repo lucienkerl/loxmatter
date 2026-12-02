@@ -1158,6 +1158,22 @@ async def test_only_one_more_try_after_a_lost_bluetooth_connection(h):
     assert card_view(h, card.id)["state"] == "failed"
 
 
+async def test_a_device_not_reached_on_its_network_is_not_tried_again(h):
+    """Bluetooth held to the end (a Pi, 2 December 2026): a fresh scan cannot
+    help, and the second attempt costs another six minutes."""
+    card = await ready_card(h, "AA:02", 3840, KAJPLATS_E27, -60, QR_CODE)
+    h.gate.failures = [
+        CommissioningError("Commission failed: Operative reconnection with device failed"),
+        None,
+    ]
+    await h.session.start()
+    await idle(h)
+    assert h.gate.calls == 1
+    view = card_view(h, card.id)
+    assert view["state"] == "failed"
+    assert view["note"] == i18n.t("web.devices.commission_reason_network_unreachable")
+
+
 async def test_an_on_network_card_is_not_tried_again(h):
     card = await h.session.add_code(QR_CODE_ON_NETWORK, None)
     h.gate.failures = [LOST_BLUETOOTH, None]
