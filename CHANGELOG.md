@@ -13,7 +13,7 @@ people who don't know the code.
 - **Matter radiator valves and heating thermostats can be controlled.** The
   measured temperature reaches Loxone in °C, and Loxone can set the target
   temperature and switch heating off (0) and on (4). In the web UI both are
-  under "Configuration…" in the device's menu. A valve position in percent
+  in the device's "Control" dialog. A valve position in percent
   is not possible: such a device opens and closes its valve by itself. If
   you already divide a thermostat's temperature by 100 in Loxone, remove
   that. A thermostat added before this update keeps its old input names and

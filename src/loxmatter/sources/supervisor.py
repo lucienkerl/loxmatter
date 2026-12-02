@@ -77,6 +77,7 @@ async def attach(source: DeviceSource, store: Store, runtime: Runtime) -> int:
     """
     await source.subscribe(partial(store.device_id_for, source.technology), runtime)
     snapshots = await source.snapshots()
+    store.refresh_signals(snapshots)
     await runtime.seed_from_snapshot(snapshots)
     store.backfill_device_types(snapshots)
     store.backfill_network_features(snapshots)

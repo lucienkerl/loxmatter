@@ -2866,6 +2866,53 @@ class Store:
         self._db.commit()
         return self.signals(device_id)
 
+    def refresh_signals(self, snapshots: Sequence[NodeSnapshot]) -> int:
+        """Brings unit and `functional` of known signals in line with the
+        current `clusters.yaml`, and returns how many rows that changed.
+
+        `register_signals` does this too, but only runs when a device reports
+        new paths: a cluster an update names - a thermostat's, 2 December
+        2026 - kept its old unit and its clutter on devices commissioned
+        earlier. Called by `supervisor.attach`. Unlike `register_signals` it
+        adds no row and stamps a device only when something changed, so an
+        ordinary restart does not mark every device as changed.
+        `exportability` is left alone: a value missing at startup would
+        take it away."""
+        by_identity = {self._identity_of(snapshot): snapshot for snapshot in snapshots}
+        changed = 0
+        for device in self.devices():
+            snapshot = by_identity.get((device.technology, device.address))
+            if snapshot is None:
+                continue
+            device_types = device_types_by_endpoint(snapshot)
+            options = {option.path: option for option in snapshot.config_options}
+            stale: list[tuple[str, int, str]] = []
+            for signal in self.signals(device.id):
+                if signal.ref.path not in snapshot.attributes:
+                    continue
+                if signal.ref.kind is not SignalKind.ATTRIBUTE:
+                    continue
+                option = options.get(signal.ref.path)
+                unit = (
+                    lookup(signal.ref, snapshot.attributes[signal.ref.path]).unit
+                    if option is None
+                    else option.unit
+                )
+                functional = (option is None or option.operated) and is_functional(
+                    signal.ref, device_types
+                )
+                if (unit, functional) != (signal.unit, signal.functional):
+                    stale.append((unit, int(functional), signal.key))
+            if not stale:
+                continue
+            self._db.executemany("UPDATE signal SET unit = ?, functional = ? WHERE key = ?", stale)
+            self._db.execute(
+                "UPDATE device SET updated_at = ? WHERE id = ?", (self._now(), device.id)
+            )
+            changed += len(stale)
+        self._db.commit()
+        return changed
+
     def set_title(self, key: str, title: str) -> None:
         self._touch_owning_device(key)
         self._db.execute("UPDATE signal SET title = ? WHERE key = ?", (title, key))

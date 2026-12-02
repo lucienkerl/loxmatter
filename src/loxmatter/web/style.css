@@ -2829,6 +2829,11 @@ footer.hint-block {
   width: 100%;
 }
 
+.control-setting-head {
+  display: flex;
+  justify-content: space-between;
+}
+
 /* Color area: horizontally the hue, vertically the saturation. Two
    stacked gradients instead of an image - this way the area stays
    scalable and needs no file that would have to be shipped. */

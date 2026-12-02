@@ -38,7 +38,12 @@ from collections.abc import Mapping
 from typing import Protocol, runtime_checkable
 
 from loxmatter import i18n
-from loxmatter.api.models import ConfigChoiceOut, ConfigOptionOut, ConfigOptionsOut
+from loxmatter.api.models import (
+    ConfigChoiceOut,
+    ConfigOptionOut,
+    ConfigOptionsOut,
+    ControlSetting,
+)
 from loxmatter.device_config import Choice, ConfigOption, from_raw
 from loxmatter.model.store import StoredCommand, StoredSignal
 from loxmatter.sources import SourceNotConfiguredError, Sources
@@ -101,13 +106,35 @@ def _unit_text(unit: str) -> str:
     return i18n.t(key) if key is not None else unit
 
 
+def _choices_out(option: ConfigOption) -> list[ConfigChoiceOut]:
+    return [
+        ConfigChoiceOut(value=option.choice_value(choice), label=choice_label(option, choice))
+        for choice in option.choices
+    ]
+
+
+def setting_out(option: ConfigOption) -> ControlSetting:
+    """An operated option as the control dialog draws it."""
+    return ControlSetting(
+        title=option_title(option),
+        kind=option.kind,
+        unit=_unit_text(option.unit),
+        minimum=option.minimum,
+        maximum=option.maximum,
+        step=option.step,
+        choices=_choices_out(option),
+        path=option.path,
+    )
+
+
 def options_out(
     commands: list[StoredCommand],
     signals: list[StoredSignal],
     values: Mapping[str, float | bool],
     pending: Mapping[tuple[int, int, int], object],
 ) -> ConfigOptionsOut:
-    """Every option of one device, in the order its rows are stored."""
+    """Every option of one device, in the order its rows are stored - without
+    the operated ones, which sit in the control dialog."""
     signal_keys = {
         (signal.ref.endpoint, signal.ref.cluster_id, signal.ref.element_id): signal.key
         for signal in signals
@@ -116,7 +143,7 @@ def options_out(
     out: list[ConfigOptionOut] = []
     for command in commands:
         option = command.option
-        if option is None:
+        if option is None or option.operated:
             continue
         identity = (option.endpoint, option.cluster_id, option.attribute_id)
         signal_key = signal_keys.get(identity)
@@ -132,12 +159,7 @@ def options_out(
                 minimum=option.minimum,
                 maximum=option.maximum,
                 step=option.step,
-                choices=[
-                    ConfigChoiceOut(
-                        value=option.choice_value(choice), label=choice_label(option, choice)
-                    )
-                    for choice in option.choices
-                ],
+                choices=_choices_out(option),
                 value=None if current is None else float(current),
                 pending=None if waiting is None else from_raw(option, waiting),
                 exported=command.exported,

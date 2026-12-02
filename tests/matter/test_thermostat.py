@@ -133,3 +133,18 @@ async def test_the_client_writes_the_attribute(monkeypatch):
 async def test_a_refused_write_is_an_error(monkeypatch):
     with pytest.raises(DeviceUnreachableError, match="135"):
         await _send(monkeypatch, [{"Path": {}, "Status": 135}])
+
+
+def test_an_update_reaches_the_signals_of_a_device_commissioned_earlier(registered):
+    store, device_id = registered
+    store._db.execute("UPDATE signal SET unit = '', functional = 1")
+    store._db.execute("UPDATE signal SET exported = 1")
+    store._db.execute("UPDATE device SET updated_at = 'before'")
+    snapshot = NodeSnapshot.from_raw(59, {"attributes": ATTRIBUTES})
+    assert store.refresh_signals([snapshot]) > 0
+    by_path = {s.ref.path: s for s in store.signals(device_id)}
+    assert by_path["1/513/0"].unit == "°C"
+    assert not by_path["1/513/22"].functional
+    assert by_path["1/513/22"].exported  # the user's choice stays
+    assert store.device(device_id).updated_at != "before"
+    assert store.refresh_signals([snapshot]) == 0

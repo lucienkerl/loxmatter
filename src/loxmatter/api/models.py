@@ -295,6 +295,23 @@ class ControlRange(BaseModel):
     max: int
 
 
+class ControlSetting(BaseModel):
+    """What the control dialog needs to draw an operated option (design
+    2026-12-02, section 3): a slider over the range, or a button per choice.
+    `path` is the attribute the current value is read from."""
+
+    model_config = ConfigDict(frozen=True)
+
+    title: str
+    kind: str
+    unit: str
+    minimum: float | None
+    maximum: float | None
+    step: float | None
+    choices: list[ConfigChoiceOut]
+    path: str
+
+
 class CommandOut(BaseModel):
     """A control for `GET /api/devices/{device_id}/controls`.
 
@@ -316,6 +333,8 @@ class CommandOut(BaseModel):
     takes_value: bool
     control: str
     range: ControlRange | None = None
+    # Set for `control: setting` only.
+    setting: ControlSetting | None = None
 
 
 class ControlsOut(BaseModel):

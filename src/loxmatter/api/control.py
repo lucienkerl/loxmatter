@@ -149,6 +149,7 @@ from fastapi import APIRouter, HTTPException
 
 from loxmatter import i18n
 from loxmatter.api.models import CommandOut, ControlRange, ControlsOut, ValueIn
+from loxmatter.api.options import setting_out
 from loxmatter.commands.adapt import adapt_device_command
 from loxmatter.commands.coalesce import CommandGate
 from loxmatter.commands.fanout import dispatch_group, plan_group_calls
@@ -309,7 +310,18 @@ def build_control_router(
                 continue
             # A configuration value is set in its own dialog, not operated
             # here (design 2026-11-08, section 6) - and not "unnamed".
+            # Unless it is what the device is for, like a setpoint.
             if command.option is not None:
+                if command.option.operated:
+                    named.append(
+                        CommandOut(
+                            key=command.key,
+                            slug=command.slug,
+                            takes_value=True,
+                            control="setting",
+                            setting=setting_out(command.option),
+                        )
+                    )
                 continue
             if command_slug(command.cluster_id, command.command_id) is None:
                 unnamed += 1

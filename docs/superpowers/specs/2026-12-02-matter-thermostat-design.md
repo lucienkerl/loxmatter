@@ -41,7 +41,19 @@ it - key, `/cmd`, dialog, export - is the existing option path.
 An external sensor is used in Loxone: setpoint = wanted + (temperature at the
 valve - external temperature), within the device's limits.
 
-## 3. Not verified on hardware
+## 3. The control dialog
+
+Amended on the same day, after the first use: the user looked for the two
+values among the device's commands, not under "Configuration…". An operated
+option is therefore a control (`control: setting`): a slider over the
+device's range, or a button per choice, starting at the reported value. It
+is left out of the configuration dialog. A value the device refuses goes
+back to the reported one.
+
+`Store.refresh_signals` runs when a source attaches, so a cluster named in
+an update reaches the signals of devices commissioned earlier.
+
+## 4. Not verified on hardware
 
 No value has been written to a real device yet. Whether the + and - buttons
 change the setpoint, and what cluster 0x117CFC01 does, is also open.
