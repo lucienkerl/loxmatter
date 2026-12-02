@@ -716,6 +716,18 @@ async def test_a_connection_loss_is_named(api):
     assert attempt["reason"] == "connection_lost"
 
 
+async def test_a_device_not_reached_after_joining_its_network_is_named(api):
+    client, _, _, fake_client = api
+    fake_client.fail_commission_with = CommissioningError(
+        "Commissioning failed: Commission failed: Operative reconnection with device failed"
+    )
+    response = await client.post("/api/devices/commission", json={"code": "34970112332"})
+    assert response.status_code == 422
+    assert response.json()["detail"] == i18n.t("web.devices.commission_reason_network_unreachable")
+    attempt = (await client.get("/api/devices/commission/status")).json()["attempt"]
+    assert attempt["reason"] == "network_unreachable"
+
+
 async def test_another_failure_keeps_matter_servers_text(api):
     client, _, _, fake_client = api
     fake_client.fail_commission_with = CommissioningError("Commissioning failed: boom")

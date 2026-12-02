@@ -123,6 +123,11 @@ def test_a_short_discriminator_matches_the_top_four_bits() -> None:
             "connection_lost",
         ),
         ("Commissioning failed: something else", "connected", "connection_lost"),
+        (
+            "Commissioning failed: Commission failed: Operative reconnection with device failed",
+            "connected",
+            "network_unreachable",
+        ),
         ("Commissioning failed: something else", "searching", "other"),
     ],
 )

@@ -1798,6 +1798,11 @@ web.devices.commission_reason_not_found_any:
 web.devices.commission_reason_connection_lost:
   en: "The device was found, but the Bluetooth connection to it broke off."
   de: "Das Gerät wurde gefunden, aber die Bluetooth-Verbindung zu ihm ist abgebrochen."
+web.devices.commission_reason_network_unreachable:
+  # Bluetooth worked here, so the remedy is in the network: for a Thread
+  # device mostly a border router whose network interface is down.
+  en: "The setup over Bluetooth worked, but the bridge could not reach the device over the network afterwards. For a Thread device, check that the border router is running and uses the network interface the bridge is connected with. For a Wi-Fi device, check that it is in the same network as the bridge."
+  de: "Die Einrichtung über Bluetooth hat funktioniert, aber die Brücke konnte das Gerät danach nicht über das Netzwerk erreichen. Prüfen Sie bei einem Thread-Gerät, ob der Border Router läuft und die Netzwerkschnittstelle verwendet, über die die Brücke verbunden ist. Prüfen Sie bei einem WLAN-Gerät, ob es im selben Netz wie die Brücke ist."
 # The remaining two failure reasons a RESTORED attempt can carry
 # (`finishRestoredCommission` in app.js) - `no_thread_network` and
 # `matter_server_unreachable`/`other` alike - never had a reason-specific
