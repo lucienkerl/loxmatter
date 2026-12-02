@@ -37,6 +37,7 @@ from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 
 from loxmatter import i18n, sources
+from loxmatter.device_config import is_option_command
 from loxmatter.sources import DeviceCall, DeviceUnreachableError
 
 __all__ = ["VALUE_INTERVAL_SECONDS", "CommandGate", "slot_of"]
@@ -73,6 +74,10 @@ def slot_of(call: DeviceCall) -> Slot | None:
         return (call.endpoint, "level")
     if call.cluster_id == _CLUSTER_COLOUR and call.command_id in _COLOUR_COMMANDS:
         return (call.endpoint, "colour")
+    if is_option_command(call.cluster_id, call.command_id):
+        # A thermostat's setpoint moved by a Loxone controller: the newest
+        # value is the one that counts, and a battery device is spared the rest.
+        return (call.endpoint, f"option:{call.cluster_id}:{call.command_id}")
     return None
 
 
@@ -257,11 +262,13 @@ class CommandGate:
         return key, lane, request
 
     async def _outcome(self, key: tuple[str, str], lane: _Lane, request: _Request) -> bool:
-        seconds = (
-            sources.SOURCE_CALL_TIMEOUT_SECONDS
-            if self._wait_timeout is None
-            else self._wait_timeout
+        # A write may run for its own, longer bound; a value waiting behind it
+        # must not be dropped before that one had its time.
+        writes = any(is_option_command(c.cluster_id, c.command_id) for c in request.calls)
+        bound = (
+            sources.SOURCE_WRITE_TIMEOUT_SECONDS if writes else sources.SOURCE_CALL_TIMEOUT_SECONDS
         )
+        seconds = bound if self._wait_timeout is None else self._wait_timeout
         loop = asyncio.get_running_loop()
         remaining = seconds
         while True:

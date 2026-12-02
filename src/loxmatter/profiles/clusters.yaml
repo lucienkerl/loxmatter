@@ -199,6 +199,22 @@ clusters:
       # export and a button press would send the literal "1" into the XY
       # builder - the same trap that `10:` above documents.
       7: {slug: color_xy, takes_value: true, control: hue_sat}
+  513:
+    name: thermostat
+    rank: 10
+    attributes:
+      # LocalTemperature and OccupiedHeatingSetpoint are centidegrees in
+      # Matter and the ZCL alike. No `feedback:` on the setpoint: the + and
+      # - buttons of a radiator valve change it too, and the reading is the
+      # only way Loxone learns of that.
+      0: {slug: temp, unit: "°C", scale: 0.01, rank: 10}
+      # PIHeatingDemand, in percent.
+      8: {slug: heating_demand, unit: "%"}
+      18: {slug: setpoint, unit: "°C", scale: 0.01}
+      # SystemMode: 0 off, 4 heat.
+      28: {slug: heating_mode, unit: ""}
+      # ThermostatRunningState, a bitmap: bit 0 is heat.
+      41: {slug: running_state, unit: ""}
   1026:
     name: temperature
     rank: 10

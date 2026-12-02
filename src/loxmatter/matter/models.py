@@ -24,6 +24,7 @@ from enum import Enum
 from typing import Any, Final, Literal, cast, get_args
 
 from loxmatter.device_config import ConfigOption
+from loxmatter.matter.thermostat import thermostat_options
 
 # BasicInformation cluster on endpoint 0.
 _VENDOR_NAME_PATH = "0/40/1"
@@ -109,9 +110,9 @@ class NodeSnapshot:
     # be falsely treated as unreachable (review fix C1, 2026-09-02 - see
     # `BridgeMatterClient.snapshots` and `Runtime.seed_from_snapshot`).
     available: bool = True
-    # The device's writable configuration values (design 2026-11-08). Only
-    # the Zigbee source describes any so far: Matter has no catalogue of
-    # writable attributes this bridge can load (see `api/control.py`).
+    # The device's writable configuration values (design 2026-11-08). Matter
+    # has no catalogue of writable attributes this bridge can load (see
+    # `api/control.py`), so it only brings the curated thermostat ones.
     config_options: tuple[ConfigOption, ...] = ()
 
     @classmethod
@@ -130,4 +131,5 @@ class NodeSnapshot:
             unique_id=text(_UNIQUE_ID_PATH),
             attributes=dict(attributes),
             available=bool(raw.get("available", True)),
+            config_options=thermostat_options(attributes),
         )

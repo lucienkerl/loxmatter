@@ -1,0 +1,47 @@
+# Matter Thermostats
+
+Date: 2 December 2026. Extends "Configuration Values a Device Brings Along"
+(2026-11-08), whose section 3 left Matter for later.
+
+## 1. What happened
+
+An IKEA LILJEBAGGE radiator thermostat was commissioned and offered nothing
+to control. Read from matter-server (node 59, endpoint 1, firmware 1.1.0):
+
+- device type 0x0301, clusters 3, 29, 513, 516 and 0x117CFC01;
+- 513: LocalTemperature (0) 2020, OccupiedHeatingSetpoint (18) 1800, limits
+  500 to 3500, SystemMode (28) 4, RunningState (41), feature map 385
+  (heating, schedules, presets), AcceptedCommandList [0, 5, 6, 254];
+- no PIHeatingDemand (8), no RemoteSensing (26), no Switch cluster (59);
+- an empty client list, so it cannot read a sensor of another device.
+
+There is therefore no valve position to read or write, no button event, and
+no way to give it an external sensor. What it has is a setpoint and a mode,
+both attributes.
+
+## 2. The design
+
+`matter/thermostat.py` turns the two attributes into `ConfigOption`s:
+`setpoint` (°C, limits from the device) and `heating_mode` (0 off, 4 heat,
+the raw values, so reading and write are the same number). Everything behind
+it - key, `/cmd`, dialog, export - is the existing option path.
+
+- **`operated`.** A setpoint is not set once but all the time. The new flag
+  on the option preselects its output and its reading for export.
+- **Write path.** `BridgeMatterClient.send` writes the attribute for a
+  negative command ID. matter-server reports a refusal as a status in its
+  answer; that becomes a `DeviceUnreachableError` (502).
+- **25 s instead of 10 s.** The valve polls every 10 s when idle.
+- **Newest value wins.** An option write has a slot in the command gate.
+- **Heating only.** A thermostat that also cools gets no options.
+- **`clusters.yaml`** names cluster 513 and scales temperature and setpoint.
+  Zigbee thermostats share the cluster and get the same scale: the ZCL
+  counts in centidegrees too.
+
+An external sensor is used in Loxone: setpoint = wanted + (temperature at the
+valve - external temperature), within the device's limits.
+
+## 3. Not verified on hardware
+
+No value has been written to a real device yet. Whether the + and - buttons
+change the setpoint, and what cluster 0x117CFC01 does, is also open.

@@ -95,6 +95,9 @@ class ConfigOption:
     choices: tuple[Choice, ...] = field(default_factory=tuple)
     on_raw: int = 1
     off_raw: int = 0
+    # A value Loxone sets all the time (a thermostat's setpoint) rather than
+    # once: preselected for export, reading and write alike.
+    operated: bool = False
 
     @property
     def command_id(self) -> int:
@@ -141,6 +144,7 @@ class ConfigOption:
                 "choices": [[c.raw, c.name, c.number] for c in self.choices],
                 "on_raw": self.on_raw,
                 "off_raw": self.off_raw,
+                "operated": self.operated,
             },
             sort_keys=True,
         )
@@ -167,6 +171,7 @@ class ConfigOption:
             ),
             on_raw=int(data.get("on_raw", 1)),
             off_raw=int(data.get("off_raw", 0)),
+            operated=bool(data.get("operated", False)),
         )
 
 

@@ -125,6 +125,7 @@ from dataclasses import dataclass
 from typing import Any, Final
 
 from loxmatter import i18n
+from loxmatter.device_config import attribute_of_command, is_option_command
 from loxmatter.matter.models import NodeSnapshot, Technology
 from loxmatter.sources import (
     DeviceCall,
@@ -782,6 +783,10 @@ class BridgeMatterClient:
         """
         upstream = self._require_upstream()
 
+        if is_option_command(call.cluster_id, call.command_id):
+            await self._write_option(upstream, call)
+            return
+
         # Lazily imported like _default_session_factory: tests with a
         # fake upstream should never need to load chip.clusters.
         import chip.clusters.Objects  # noqa: F401 — needed only for the side effect
@@ -799,6 +804,24 @@ class BridgeMatterClient:
             )
         command = command_cls(**call.payload)
         await upstream.send_device_command(int(call.address), call.endpoint, command)
+
+    async def _write_option(self, upstream: Any, call: DeviceCall) -> None:
+        """Writes one configuration value (design 2026-12-02).
+
+        matter-server answers a refused write with a status and not with an
+        error, as `[{"Path": ..., "Status": n}]`; a status other than 0 is
+        the device saying no."""
+        path = f"{call.endpoint}/{call.cluster_id}/{attribute_of_command(call.command_id)}"
+        answer = await upstream.write_attribute(int(call.address), path, call.payload["value"])
+        for entry in answer if isinstance(answer, list) else []:
+            status = entry.get("Status", 0) if isinstance(entry, dict) else 0
+            if status:
+                raise DeviceUnreachableError(
+                    i18n.t(
+                        "api.errors.device_unreachable",
+                        exc=i18n.t("api.errors.matter_write_refused", status=status),
+                    )
+                )
 
     def _subscribe_attribute_paths(
         self,
