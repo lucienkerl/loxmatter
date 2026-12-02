@@ -439,6 +439,9 @@ api.errors.commissioning_failed:
 api.errors.device_unreachable:
   en: "device unreachable: {exc}"
   de: "Geraet nicht erreichbar: {exc}"
+api.errors.matter_write_refused:
+  en: "the device refused the value (status {status})"
+  de: "das Gerät hat den Wert abgelehnt (Status {status})"
 # The reasons `zigbee/source.py` puts into `api.errors.device_unreachable`.
 # Each is its own string, so the reason is in the language of the sentence
 # around it.
@@ -4769,6 +4772,15 @@ config.option.frost_protection:
 config.option.display_brightness:
   en: "Display brightness"
   de: "Displayhelligkeit"
+config.option.setpoint:
+  en: "Target temperature"
+  de: "Solltemperatur"
+config.option.heating_mode:
+  en: "Heating"
+  de: "Heizen"
+config.choice.heat:
+  en: "On (heat)"
+  de: "Ein (heizen)"
 config.choice.low:
   en: "Low"
   de: "Niedrig"

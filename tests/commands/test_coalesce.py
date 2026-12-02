@@ -86,6 +86,8 @@ def test_slots():
         assert slot_of(call("a", 768, command_id)) == (1, "colour")
     for pair in ((6, 0), (6, 1), (6, 2), (3, 0), (8, 1)):
         assert slot_of(call("a", *pair)) is None
+    assert slot_of(call("a", 513, -19)) == (1, "option:513:-19")
+    assert slot_of(call("a", 513, -19)) != slot_of(call("a", 513, -29))
 
 
 async def test_one_device_never_runs_two_requests_at_once_but_two_devices_do():

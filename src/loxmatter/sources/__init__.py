@@ -31,11 +31,13 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from loxmatter import i18n
+from loxmatter.device_config import is_option_command
 from loxmatter.matter.models import NodeSnapshot, Technology
 
 __all__ = [
     "SOURCE_CALL_TIMEOUT_SECONDS",
     "SOURCE_REMOVAL_TIMEOUT_SECONDS",
+    "SOURCE_WRITE_TIMEOUT_SECONDS",
     "DeviceCall",
     "DeviceSource",
     "DeviceUnreachableError",
@@ -134,6 +136,11 @@ class DeviceSource(Protocol):
 
 
 SOURCE_CALL_TIMEOUT_SECONDS = 10.0
+
+# The bound of a configuration value's write. The IKEA LILJEBAGGE polls its
+# Thread parent only every 10 s when idle (SII 10 s, read 2 December 2026), so
+# a write to it may wait that long before the device even hears it.
+SOURCE_WRITE_TIMEOUT_SECONDS = 25.0
 
 # How long a removal may take. Longer than a command, and deliberately so:
 # matter-server forgets a node and THEN asks the device to leave the fabric,
@@ -323,4 +330,7 @@ class Sources:
         back as `DeviceUnreachableError`.
         """
         source = self.get(call.technology)
+        if is_option_command(call.cluster_id, call.command_id):
+            await _bounded(source.send(call), SOURCE_WRITE_TIMEOUT_SECONDS)
+            return
         await bounded_source_call(source.send(call))

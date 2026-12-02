@@ -1294,14 +1294,19 @@ class GroupTarget:
 
 
 def _resolved_flags(
-    pair: tuple[int, int], explicit: object, has_lumitech: bool
+    pair: tuple[int, int],
+    explicit: object,
+    has_lumitech: bool,
+    option: ConfigOption | None = None,
 ) -> tuple[bool, bool]:
     """`(exported, functional)` for one command row (design 2026-09-24,
     4.2): `functional` is the default rule, `exported` the user's choice
     where there is one and the rule otherwise."""
     # A configuration value is set once, not operated: its output is
-    # offered, never preselected (design 2026-11-08, section 4).
-    functional = not is_expert_light_command(pair, has_lumitech) and not is_option_command(*pair)
+    # offered, never preselected (design 2026-11-08, section 4) - unless it
+    # is what the device is for, like a thermostat's setpoint.
+    offered_only = is_option_command(*pair) and not (option is not None and option.operated)
+    functional = not is_expert_light_command(pair, has_lumitech) and not offered_only
     exported = functional if explicit is None else bool(explicit)
     return exported, functional
 
@@ -2797,7 +2802,10 @@ class Store:
                         (
                             profile.unit,
                             profile.exportability.value,
-                            int(option is None and is_functional(ref, device_types)),
+                            int(
+                                (option is None or option.operated)
+                                and is_functional(ref, device_types)
+                            ),
                             existing["key"],
                         ),
                     )
@@ -2816,7 +2824,9 @@ class Store:
                 # on the value belongs to the user. `functional`, on the
                 # other hand, never belongs to the user (see above) and is
                 # therefore written in BOTH branches.
-                functional = option is None and is_functional(ref, device_types)
+                functional = (option is None or option.operated) and is_functional(
+                    ref, device_types
+                )
                 # Third question (design 2026-09-24): whether the value is
                 # only feedback of a command - then Loxone sent it itself,
                 # and it stays unticked. `functional` stays true, so the
@@ -3136,10 +3146,12 @@ class Store:
 
     @staticmethod
     def _as_command(row: sqlite3.Row) -> StoredCommand:
+        option = ConfigOption.from_json(row["option"]) if row["option"] else None
         exported, functional = _resolved_flags(
             (int(row["cluster_id"]), int(row["command_id"])),
             row["exported"],
             bool(row["endpoint_has_lumitech"]),
+            option,
         )
         return StoredCommand(
             key=row["key"],
@@ -3153,5 +3165,5 @@ class Store:
             device_id=int(row["device_id"]),
             exported=exported,
             functional=functional,
-            option=ConfigOption.from_json(row["option"]) if row["option"] else None,
+            option=option,
         )
