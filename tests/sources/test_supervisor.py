@@ -106,6 +106,9 @@ class FakeStore:
         self.backfill_matter_spec_version_calls += 1
         return 0
 
+    def refresh_signals(self, snapshots) -> int:
+        return 0
+
     def backfill_commands(self, snapshots) -> int:
         self.backfill_commands_calls += 1
         return 3

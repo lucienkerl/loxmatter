@@ -315,7 +315,9 @@ def _device_out(
         category=category.value,
         category_rank=CATEGORY_RANK[category],
         identify=supports_identify(device),
-        config_options=sum(1 for c in store.commands(device.id) if c.option is not None),
+        config_options=sum(
+            1 for c in store.commands(device.id) if c.option is not None and not c.option.operated
+        ),
     )
 
 

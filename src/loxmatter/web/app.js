@@ -867,7 +867,7 @@ function formatMinutesSeconds(seconds) {
 // shows the "Control" button. The counterpart is in `profiles/table.py`,
 // `command_control` - and `tests/profiles/test_table.py` makes sure that
 // no entry of the table carries a value outside this list.
-const KNOWN_CONTROL_KINDS = ["none", "percent", "kelvin", "hue_sat"];
+const KNOWN_CONTROL_KINDS = ["none", "percent", "kelvin", "hue_sat", "setting"];
 
 // Control kind (`command.control`) -> field(s) in `controlDrafts`
 // that hold its last SENT value. ONE place for this mapping instead of
@@ -3558,11 +3558,13 @@ function app() {
       try {
         await this.request("POST", `/api/commands/${command.key}`, { value: String(value) });
         this.showToast(t("web.devices.command_sent", { slug: command.slug, label: device.label }));
+        return true;
       } catch (error) {
         this.showToast(
           t("web.devices.command_failed", { slug: command.slug, message: error.message }),
           true,
         );
+        return false;
       } finally {
         this.commandBusyKey = null;
       }
@@ -3587,6 +3589,34 @@ function app() {
      * deliberately carries nothing forward - there is no slider for it
      * whose position could go stale.
      */
+    /** What a `setting` control shows: the value set in this dialog, else
+     * the one the device last reported. */
+    settingValue(subject, command) {
+      const draft = this.controlDrafts[command.key];
+      if (draft !== undefined) return draft;
+      const signal = (this.signalsByDevice[subject] || []).find(
+        (entry) => entry.path === command.setting.path,
+      );
+      const value = signal ? this.liveValueOf(signal) : undefined;
+      return value === null ? undefined : value;
+    },
+
+    settingValueText(subject, command) {
+      const value = this.settingValue(subject, command);
+      return value === undefined ? "" : `${Number(value)} ${command.setting.unit}`.trim();
+    },
+
+    /** Sends a `setting` value. One the device refuses must not stay on the
+     * slider, so a failure falls back to the reported value. */
+    async setSetting(subject, command, value) {
+      const before = this.controlDrafts;
+      this.controlDrafts = { ...before, [command.key]: value };
+      if (!(await this.sendControl(this.controlModalDeviceObject(), command, value))) {
+        const { [command.key]: _refused, ...rest } = this.controlDrafts;
+        this.controlDrafts = rest;
+      }
+    },
+
     recordControlDraft(command, ...values) {
       const fields = CONTROL_DRAFT_FIELDS[command.control];
       if (!fields) {

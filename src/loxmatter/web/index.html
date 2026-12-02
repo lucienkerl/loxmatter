@@ -5392,6 +5392,43 @@
             </div>
           </template>
 
+          <!-- Operated options (design 2026-12-02, section 3): a thermostat's
+               setpoint and mode. Titles come from the API, translated. -->
+          <template x-for="command in controlsByKind(controlModalDevice, 'setting')" :key="command.key">
+            <div class="control-row">
+              <div class="control-setting-head">
+                <label x-text="command.setting.title"></label>
+                <strong x-show="command.setting.kind === 'number'"
+                        x-text="settingValueText(controlModalDevice, command)"></strong>
+              </div>
+              <template x-if="command.setting.kind === 'number'">
+                <input
+                  type="range"
+                  :min="command.setting.minimum" :max="command.setting.maximum"
+                  :step="command.setting.step ?? 'any'"
+                  :aria-label="command.setting.title"
+                  :value="settingValue(controlModalDevice, command) ?? command.setting.minimum"
+                  :disabled="commandBusyKey === command.key || subjectOffline(controlModalDevice)"
+                  @input="controlDrafts = { ...controlDrafts, [command.key]: Number($event.target.value) }"
+                  @change="setSetting(controlModalDevice, command, Number($event.target.value))"
+                />
+              </template>
+              <div class="control-tabs" x-show="command.setting.kind === 'enum'">
+                <template x-for="choice in command.setting.choices" :key="choice.value">
+                  <button
+                    :class="{ 'is-active': settingValue(controlModalDevice, command) === choice.value }"
+                    :aria-pressed="settingValue(controlModalDevice, command) === choice.value"
+                    :disabled="commandBusyKey === command.key || subjectOffline(controlModalDevice)"
+                    @click="setSetting(controlModalDevice, command, choice.value)"
+                    x-text="choice.label"
+                  ></button>
+                </template>
+              </div>
+              <p class="hint" x-show="settingValue(controlModalDevice, command) === undefined"
+                 x-text="t('web.devices.control_start_value_unknown')"></p>
+            </div>
+          </template>
+
           <!-- Tab bar: only visible if the device can do both paths
                (`hasColourTabs`) - a CCT or a pure color light
                sees no tabs. -->
