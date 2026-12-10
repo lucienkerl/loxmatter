@@ -1218,6 +1218,36 @@ async def test_an_availability_update_without_new_paths_touches_no_handler():
     assert handler.availability_calls == [(5, True)]
 
 
+async def test_a_node_that_comes_back_is_seeded_once():
+    """THE OTHER HALF OF THE PRESENCE FALLBACK (design 2026-12-10). The
+    runtime sets a sensor's occupancy to 0 when matter-server reports the
+    node unavailable. matter-server reports an attribute only when its value
+    changed, so a sensor still occupied after the outage would never say so
+    again - the returning node is seeded instead, and only that once.
+
+    Fault to prove it: leave a returning node to the usual empty diff."""
+    node = FakeNode(12, {"1/1030/0": 1})
+    bridge, upstream = make_connected_pair([node])
+    await bridge.connect()
+    handler = FakeHandler()
+    await bridge.subscribe(lambda _node_id: 5, handler)
+
+    node.available = False
+    upstream.emit(EventType.NODE_UPDATED, node, node_id=12)
+    await _settle()
+    assert handler.snapshot_calls == []
+
+    node.available = True
+    upstream.emit(EventType.NODE_UPDATED, node, node_id=12)
+    await _settle()
+    assert [snap.attributes for _, snap in handler.snapshot_calls] == [{"1/1030/0": 1}]
+
+    upstream.emit(EventType.NODE_UPDATED, node, node_id=12)
+    await _settle()
+    assert len(handler.snapshot_calls) == 1
+    assert handler.availability_calls == [(5, False), (5, True), (5, True)]
+
+
 class DyingUpstream(FakeUpstream):
     """A listener that signals readiness and then dies.
 

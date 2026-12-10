@@ -21,6 +21,14 @@ people who don't know the code.
 
 ### Changed
 
+- **A motion or presence sensor that goes offline no longer leaves presence
+  on.** If a sensor dropped out while it reported presence, Loxone kept the
+  1 - and the light stayed on. Presence now falls back to 0 as soon as the
+  bridge considers the sensor offline: for Zigbee after six hours without a
+  message from a battery sensor (two hours for a mains-powered one), or at
+  once when the Zigbee stick is lost; for Matter when matter-server reports
+  the device unreachable. When the sensor is back, the next presence it
+  reports reaches Loxone again.
 - **Loxone inputs carry the device name.** An input used to be called only
   by what it measures, for example "occupancy". With several motion sensors
   on one presence block you could not see which one had triggered. Inputs

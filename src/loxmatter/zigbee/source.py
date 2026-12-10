@@ -247,6 +247,12 @@ _TRADFRI_ONOFF_ATTRIBUTE: Final = 0x0000
 # 2026-10-01, 3.1), and the occupancy path `translate.py` makes of `on_off`.
 _TRADFRI_ON_TIME_ATTRIBUTE: Final = 0x4001
 _OCCUPANCY_PATH_SUFFIX: Final = "/1030/0"
+# The clusters a presence reaches zigpy's cache through: OccupancySensing
+# itself, and IAS Zone, whose motion bit `translate.py` folds into occupancy.
+# News on one of these - or on the TRADFRI sensor's output OnOff, or from the
+# zigbee2mqtt library - is a presence the device has just told, rather than
+# the one zigpy remembers from before it went offline (design 2026-12-10).
+_PRESENCE_CLUSTERS: Final = frozenset({0x0406, 0x0500})
 
 # A ZCL status of 0 is SUCCESS; everything else is a device that was reached
 # and refused.
@@ -729,6 +735,16 @@ class ZigbeeSource:
         # would pass nothing on; this is what makes it pass the occupancy
         # on anyway (design 2026-10-01, 3.2).
         self._detected: set[str] = set()
+        # Devices that went offline, whose occupancy in zigpy's cache is
+        # therefore the last presence from BEFORE that, not a current one.
+        # The runtime set it to 0 when they went (design 2026-12-10); a
+        # delivery leaves it there until the device reports a presence
+        # afresh (`_presence_heard`). Without this, the first battery report
+        # after a sensor returns would deliver the stale 1 again.
+        self._presence_stale: set[str] = set()
+        # Devices that reported something on a presence cluster since their
+        # last delivery - see `_PRESENCE_CLUSTERS`.
+        self._presence_heard: set[str] = set()
         # Devices whose ColorCapabilities were asked for on this connection.
         # Cleared on every connect, so a lamp that was switched off at the
         # wall is asked again after a reconnect, and not before.
@@ -1577,6 +1593,17 @@ class ZigbeeSource:
                 continue
             snapshot = await self._snapshot(device)
             self._delivered[address] = dict(snapshot.attributes)
+            if not snapshot.available:
+                # Offline at startup: the runtime seeds its occupancy as 0,
+                # and this keeps zigpy's remembered presence from undoing it.
+                self._presence_stale.add(address)
+
+    def note_offline(self, address: str) -> None:
+        """Called by the availability checker when it declares a device
+        offline: its remembered presence is stale from now on (see
+        `_presence_stale`)."""
+        self._presence_stale.add(address)
+        self._presence_heard.discard(address)
 
     def _release_cluster_listeners(self) -> None:
         for address in list(self._unsubscribers):
@@ -1655,6 +1682,7 @@ class ZigbeeSource:
                     event: Any,
                     address: str = address,
                     detects: bool = cluster in detecting,
+                    presence: bool = cluster.cluster_id in _PRESENCE_CLUSTERS,
                 ) -> None:
                     # `on_off` set to True is a detection, renewed or not -
                     # noted here, acted on in `_deliver`. Still nothing but
@@ -1665,6 +1693,8 @@ class ZigbeeSource:
                         and getattr(event, "value", None) is True
                     ):
                         self._detected.add(address)
+                    if detects or presence:
+                        self._presence_heard.add(address)
                     queue.put_nowait(address)
 
                 unsubscribers.append(cluster.on_event(event_name, on_attribute_event))
@@ -1714,6 +1744,27 @@ class ZigbeeSource:
         previous = self._delivered.get(address)
         detected = address in self._detected
         self._detected.discard(address)
+        # Presence after an outage (design 2026-12-10): while the device has
+        # told no presence since it came back, its occupancy is left out of
+        # what the handler hears, and the 0 the runtime set stays. The first
+        # presence it does tell goes out even if zigpy's cache already held
+        # the same value - Loxone has 0, not that value.
+        heard = address in self._presence_heard
+        self._presence_heard.discard(address)
+        returned = False
+        if address in self._presence_stale:
+            if heard and snapshot.available:
+                self._presence_stale.discard(address)
+                returned = True
+            else:
+                snapshot = replace(
+                    snapshot,
+                    attributes={
+                        path: value
+                        for path, value in snapshot.attributes.items()
+                        if not path.endswith(_OCCUPANCY_PATH_SUFFIX)
+                    },
+                )
         if previous is None or force_snapshot or set(attributes) - set(previous):
             await handler.on_node_snapshot(device_id, snapshot)
             # Only after the handler returned: if it raised - it writes into
@@ -1721,11 +1772,11 @@ class ZigbeeSource:
             # catches it up.
             self._delivered[address] = attributes
             return
-        for path, value in attributes.items():
+        for path, value in snapshot.attributes.items():
             # A renewed detection leaves occupancy at 1 and is news anyway:
             # the WebUI restarts its countdown on it, and the UDP sender
             # drops the repeated value for Loxone (design 2026-10-01, 3.2).
-            renewed = detected and path.endswith(_OCCUPANCY_PATH_SUFFIX)
+            renewed = (detected or returned) and path.endswith(_OCCUPANCY_PATH_SUFFIX)
             if renewed or previous.get(path) != value:
                 await handler.on_attribute(device_id, path, value)
         self._delivered[address] = attributes
@@ -1924,7 +1975,12 @@ class ZigbeeSource:
             logger.exception("binding %s to the zigbee2mqtt device library failed", device.ieee)
 
     def _library_changed(self, address: str) -> None:
-        """The library has news for a device: delivered like a cluster event."""
+        """The library has news for a device: delivered like a cluster event.
+
+        Counted as a presence told afresh: the library's `presence` and
+        `occupancy` arrive through Tuya data points, not through a cluster
+        `_PRESENCE_CLUSTERS` names."""
+        self._presence_heard.add(address)
         queue = self._queue
         if queue is not None:
             queue.put_nowait(address)
@@ -1933,6 +1989,8 @@ class ZigbeeSource:
         self._library.forget(address)
         self._pairing.pop(address, None)
         self._delivered.pop(address, None)
+        self._presence_stale.discard(address)
+        self._presence_heard.discard(address)
         self._polling.forget(address)
         self._release_device_listeners(address)
 

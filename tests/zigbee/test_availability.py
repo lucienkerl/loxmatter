@@ -352,6 +352,28 @@ async def test_every_device_goes_offline_when_the_link_is_lost(build_source) -> 
     assert (2, False) in handler.online
 
 
+async def test_a_device_declared_offline_has_its_remembered_presence_marked_stale(
+    build_source,
+) -> None:
+    """The runtime takes a sensor's presence back when it is told the
+    sensor is offline; the source must know too, or the stale presence
+    zigpy remembers goes out again with the device's next report (design
+    2026-12-10). Told before the handler, so no delivery can slip between.
+
+    Fault to prove it: drop the `note_offline` call from `_report`."""
+    sensor = contact_sensor()
+    source, app = build_source(sensor)
+    await source.connect()
+    handler = RecordingHandler()
+    await source.subscribe(_resolver({sensor.ieee: 2}), handler)
+
+    app.fire_connection_lost()
+    await _settle()
+
+    assert (2, False) in handler.online
+    assert str(sensor.ieee) in source._presence_stale
+
+
 async def test_a_sweep_does_not_bring_a_device_back_while_the_link_is_down(build_source) -> None:
     """THE defect `mark_all_offline` alone does not close, and the only one
     of this module's promises that nothing else measures.

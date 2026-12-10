@@ -1397,6 +1397,89 @@ async def test_renewed_motion_is_delivered_although_occupancy_stays_1(build) -> 
     assert (9, "1/1030/0", 1) not in harness.handler.attributes
 
 
+# Presence after an outage (design 2026-12-10). The runtime takes a sensor's
+# presence back when it goes offline; these measure that zigpy's remembered
+# value does not bring it back, and a presence told afresh does.
+
+
+async def _offline_tradfri_sensor(build) -> tuple[Harness, FakeDevice, FakeCluster]:
+    """A TRADFRI motion sensor last seen occupied, then declared offline."""
+    sensor = tradfri_motion_sensor()
+    on_off = sensor.endpoints[1].out_clusters[0x0006]
+    harness = build(FakeApplication(devices=[sensor]))
+    await harness.source.connect()
+    await harness.source.subscribe(lambda _address: 9, harness.handler)
+    await harness.source.follow(str(sensor.ieee))
+    on_off.update_attribute(0x0000, True)
+    await _settle(harness.source)
+    assert harness.source._delivered[str(sensor.ieee)]["1/1030/0"] == 1
+    harness.source.note_offline(str(sensor.ieee))
+    harness.handler.attributes.clear()
+    harness.handler.snapshots.clear()
+    return harness, sensor, on_off
+
+
+async def test_a_returning_sensor_does_not_bring_back_its_stale_presence(build) -> None:
+    """The first thing a sensor sends after an outage is often a battery
+    report. zigpy still remembers occupancy 1 from before - delivered, it
+    would put the stuck 1 straight back into Loxone.
+
+    Fault to prove it: deliver every path of the snapshot after an outage."""
+    harness, sensor, _on_off = await _offline_tradfri_sensor(build)
+    # As after a lost link: the next delivery is a whole snapshot, which
+    # carries every path zigpy remembers.
+    harness.source._delivered.pop(str(sensor.ieee))
+
+    sensor.endpoints[1].in_clusters[0x0001].report(0x0021, 140)
+    await _settle(harness.source)
+
+    # The battery report itself does go out - without the occupancy.
+    assert len(harness.handler.snapshots) == 1
+    assert "1/1030/0" not in harness.handler.snapshots[0][1].attributes
+    assert harness.handler.attributes == []
+
+
+async def test_a_returning_sensor_reports_its_next_presence_although_zigpy_held_it(
+    build,
+) -> None:
+    """Loxone holds 0 after the outage, zigpy still 1: a detection that
+    leaves zigpy's value at 1 is news all the same.
+
+    Fault to prove it: deliver the occupancy only when zigpy's value changed."""
+    harness, _sensor, on_off = await _offline_tradfri_sensor(build)
+
+    on_off.update_attribute(0x0000, True)
+    await _settle(harness.source)
+
+    assert harness.handler.attributes == [(9, "1/1030/0", 1)]
+    assert harness.source._presence_stale == set()
+
+
+async def test_a_returning_motion_zone_reports_its_next_presence(build) -> None:
+    """The same for an IAS motion sensor: news on IAS Zone is a presence
+    told afresh, whatever zigpy remembered."""
+    sensor = contact_sensor()
+    zone = sensor.endpoints[1].in_clusters[0x0500]
+    zone.report(0x0001, 0x000D)  # zone type: motion sensor
+    zone.report(0x0002, 1)
+    harness = build(FakeApplication(devices=[sensor]))
+    await harness.source.connect()
+    await harness.source.subscribe(lambda _address: 9, harness.handler)
+    await harness.source.follow(str(sensor.ieee))
+    await _settle(harness.source)
+    assert harness.source._delivered[str(sensor.ieee)]["1/1030/0"] == 1
+    harness.source.note_offline(str(sensor.ieee))
+    harness.handler.attributes.clear()
+
+    sensor.endpoints[1].in_clusters[0x0001].report(0x0021, 140)
+    await _settle(harness.source)
+    assert all(path != "1/1030/0" for _, path, _ in harness.handler.attributes)
+
+    zone.update_attribute(0x0002, 1)
+    await _settle(harness.source)
+    assert (9, "1/1030/0", 1) in harness.handler.attributes
+
+
 async def test_a_tradfri_motion_sensor_paired_before_a_restart_still_reports(build) -> None:
     """THE BRIDGE RESTART OF 1 OCTOBER 2026. The listener that turns the
     sensor's `on`/`off` commands into occupancy was installed by

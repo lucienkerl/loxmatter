@@ -250,6 +250,12 @@ class BridgeMatterClient:
         # which also explains why that answers a DIFFERENT question than
         # the `seed_even_without_new_paths` flag.
         self._seed_pending: set[int] = set()
+        # Nodes matter-server last reported as unavailable. The runtime took
+        # their presence back then (design 2026-12-10); when one returns,
+        # it is owed a snapshot, because matter-server reports an attribute
+        # only when its value changed, and a sensor still occupied after
+        # the outage would otherwise leave Loxone at 0.
+        self._unavailable_nodes: set[int] = set()
         self._queue: asyncio.Queue[_QueueItem] | None = None
         self._handler: RuntimeEventHandler | None = None
         self._resolve_device_id: Callable[[int], int | None] | None = None
@@ -363,6 +369,7 @@ class BridgeMatterClient:
         self._unsubscribers = []
         self._subscribed_paths = set()
         self._seed_pending = set()
+        self._unavailable_nodes = set()
         self._queue = None
         self._handler = None
         self._resolve_device_id = None
@@ -924,6 +931,12 @@ class BridgeMatterClient:
                     )
                 )
             elif event in (EventType.NODE_ADDED, EventType.NODE_UPDATED):
+                if not data.available:
+                    self._unavailable_nodes.add(data.node_id)
+                elif data.node_id in self._unavailable_nodes:
+                    # Back: the `_FollowNode` below seeds it.
+                    self._unavailable_nodes.discard(data.node_id)
+                    self._seed_pending.add(data.node_id)
                 queue.put_nowait(_AvailabilityUpdate(data.node_id, data.available))
                 # In addition to the reachability update, not instead of
                 # it: both notifications carry the same cause, but one
