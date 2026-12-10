@@ -139,8 +139,11 @@ SOURCE_CALL_TIMEOUT_SECONDS = 10.0
 
 # The bound of a configuration value's write. The IKEA LILJEBAGGE polls its
 # Thread parent only every 10 s when idle (SII 10 s, read 2 December 2026), so
-# a write to it may wait that long before the device even hears it.
-SOURCE_WRITE_TIMEOUT_SECONDS = 25.0
+# a write to it may wait that long before the device even hears it, and a lost
+# packet costs another round. Measured the same day: most writes took under
+# 16 s, one took 26.0 s and succeeded after the former bound of 25 s had
+# already reported it as failed.
+SOURCE_WRITE_TIMEOUT_SECONDS = 40.0
 
 # How long a removal may take. Longer than a command, and deliberately so:
 # matter-server forgets a node and THEN asks the device to leave the fabric,
