@@ -61,6 +61,12 @@ HEARTBEAT_KEY = "bridge_alive"
 # dead whose Matter devices are all working. One more virtual input to wire
 # IF the user cares.
 ZIGBEE_CONNECTED_KEY = "zigbee_connected"
+# OccupancySensing `occupancy` (Matter 1030/0, Zigbee 0x0406/0x0000 - the
+# same numbers). Every presence a source knows ends up on this path: Matter
+# occupancy sensors, Zigbee IAS motion zones, the TRADFRI motion sensor and
+# zigbee2mqtt's `occupancy` and `presence` (design 2026-12-10).
+OCCUPANCY_CLUSTER_ID = 1030
+OCCUPANCY_ATTRIBUTE_ID = 0
 
 logger = logging.getLogger(__name__)
 
@@ -201,13 +207,17 @@ class Runtime:
                 # next observer.
                 logger.exception("observer for key %r failed - skipping it", key)
 
-    def _signal_for(self, device_id: int, path: str, kind: SignalKind) -> StoredSignal | None:
-        """Finds the stored signal for a Matter path, without querying the
-        database again on every call."""
+    def _index(self, device_id: int) -> None:
+        """Loads a device's signals into the index, once."""
         if device_id not in self._indexed:
             for stored in self._store.signals(device_id):
                 self._signals[(device_id, stored.ref.path, stored.ref.kind.value)] = stored
             self._indexed.add(device_id)
+
+    def _signal_for(self, device_id: int, path: str, kind: SignalKind) -> StoredSignal | None:
+        """Finds the stored signal for a Matter path, without querying the
+        database again on every call."""
+        self._index(device_id)
         signal = self._signals.get((device_id, path, kind.value))
         if signal is None:
             logger.debug(
@@ -324,6 +334,10 @@ class Runtime:
             for path, raw in snapshot.attributes.items():
                 if self._cache_attribute(device_id, path, raw) is not None:
                     count += 1
+            if not snapshot.available:
+                # A sensor that is offline at startup reports no presence,
+                # whatever it said last (design 2026-12-10).
+                self._clear_occupancy(device_id)
         return count
 
     async def on_node_snapshot(self, device_id: int, snapshot: NodeSnapshot) -> None:
@@ -397,6 +411,13 @@ class Runtime:
                 # 3.3). A freshly paired TRADFRI sensor gets its occupancy
                 # this way, with its first detection.
                 self._reported_at[key] = now_iso()
+        if not snapshot.available:
+            # An offline sensor's last presence is not news, it is stale -
+            # Loxone gets 0 instead (design 2026-12-10). Only for a signal
+            # Loxone already has an input for, like every send in step 6.
+            for key in self._clear_occupancy(device_id):
+                if key in before[0] and key not in changed:
+                    changed.append(key)
         self._store.register_commands(device_id, extract_commands(snapshot))
         self._store.refresh_device_types(device_id, snapshot)
         # 5. Tell an open dashboard. The live stream carries values, and a
@@ -477,10 +498,54 @@ class Runtime:
         self._last_values[self._online_key(device_id)] = online
 
     async def set_online(self, device_id: int, online: bool) -> None:
+        """Reports a device's reachability - and, when it is lost, takes
+        back the presence the device last reported.
+
+        Found on 10 December 2026: a motion sensor that went offline while
+        it reported presence left the 1 standing in Loxone for good, and the
+        light it drove with it. A sensor that cannot be heard can report no
+        presence, so its occupancy falls back to 0 together with
+        `d<id>_online` (design 2026-12-10). Coming back does not restore the
+        old value: the next presence the device actually reports does."""
         self._cache_online(device_id, online)
         key = self._online_key(device_id)
         await self._sender.send(key, online)
         self._notify_observers(key, online)
+        if online:
+            return
+        for occupancy_key in self._clear_occupancy(device_id):
+            value = self._last_values[occupancy_key]
+            await self._sender.send(occupancy_key, value)
+            self._notify_observers(occupancy_key, value)
+
+    def _occupancy_keys(self, device_id: int) -> list[str]:
+        """The keys of a device's occupancy signals, one per endpoint."""
+        self._index(device_id)
+        return [
+            signal.key
+            for (owner, _path, kind), signal in self._signals.items()
+            if owner == device_id
+            and kind == SignalKind.ATTRIBUTE.value
+            and signal.ref.cluster_id == OCCUPANCY_CLUSTER_ID
+            and signal.ref.element_id == OCCUPANCY_ATTRIBUTE_ID
+        ]
+
+    def _clear_occupancy(self, device_id: int) -> list[str]:
+        """Sets every occupancy of this device that is not already 0 to 0 in
+        the cache, WITHOUT sending, and returns the keys it changed.
+
+        Cached rather than only sent, so `resend_all` after a Miniserver
+        restart restores the 0 and not the stale 1. The zero keeps the type
+        of the value it replaces - occupancy is a bitmap, so normally a
+        float, but nothing here depends on that."""
+        cleared: list[str] = []
+        for key in self._occupancy_keys(device_id):
+            value = self._last_values.get(key)
+            if not value:
+                continue
+            self._last_values[key] = False if isinstance(value, bool) else 0.0
+            cleared.append(key)
+        return cleared
 
     def cache_zigbee_connected(self, connected: bool) -> None:
         """Enters the radio's state into the cache, WITHOUT sending.

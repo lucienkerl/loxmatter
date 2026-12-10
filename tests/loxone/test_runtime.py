@@ -1038,3 +1038,115 @@ async def test_the_seeded_radio_state_reaches_the_cache_without_sending(tmp_path
     await runtime.resend_all()
 
     assert [key for key, _value, _force in sender.sent] == [ZIGBEE_CONNECTED_KEY]
+
+
+# --- Presence falls back to 0 when its sensor goes offline (design 2026-12-10)
+
+
+def _motion_sensor_snapshot(*, occupancy: int = 0, available: bool = True) -> NodeSnapshot:
+    """A minimal occupancy sensor: one endpoint, `occupancy` and the sensor
+    type next to it, so the test can tell the two apart."""
+    return NodeSnapshot.from_raw(
+        99,
+        {
+            "node_id": 99,
+            "attributes": {"1/1030/0": occupancy, "1/1030/1": 0},
+            "available": available,
+        },
+    )
+
+
+@pytest.fixture
+def motion_sensor(tmp_path):
+    store = Store(tmp_path / "t.sqlite")
+    snapshot = _motion_sensor_snapshot()
+    device_id = store.register_device(snapshot)
+    store.register_signals(device_id, snapshot)
+    sender = FakeSender()
+    runtime = Runtime(store, sender)
+    occupancy = runtime._signal_for(device_id, "1/1030/0", SignalKind.ATTRIBUTE)
+    assert occupancy is not None
+    return runtime, sender, device_id, occupancy.key
+
+
+async def test_a_sensor_going_offline_takes_its_presence_back(motion_sensor):
+    """REPORTED ON 10 DECEMBER 2026. A motion sensor that went offline
+    while it reported presence left the 1 standing in Loxone - and the light
+    it drives on. A sensor nobody can hear reports no presence.
+
+    Fault to prove it: `set_online(False)` that sends only `d<id>_online`."""
+    runtime, sender, device_id, occupancy = motion_sensor
+    await runtime.on_attribute(device_id, "1/1030/0", 1)
+    seen: list[tuple[str, object]] = []
+    runtime.add_observer(lambda key, value: seen.append((key, value)))
+    sender.sent.clear()
+
+    await runtime.set_online(device_id, False)
+
+    assert sender.sent == [(f"d{device_id}_online", False, False), (occupancy, 0.0, False)]
+    assert (occupancy, 0.0) in seen
+    # Cached, so a Miniserver restart is told 0 and not the stale 1.
+    assert runtime.last_values_for(device_id)[occupancy] == 0.0
+
+
+async def test_only_occupancy_falls_back_not_the_other_signals(motion_sensor):
+    runtime, sender, device_id, occupancy = motion_sensor
+    await runtime.on_attribute(device_id, "1/1030/0", 1)
+    await runtime.on_attribute(device_id, "1/1030/1", 2)
+    sender.sent.clear()
+
+    await runtime.set_online(device_id, False)
+
+    assert occupancy in sender
+    other = runtime._signal_for(device_id, "1/1030/1", SignalKind.ATTRIBUTE)
+    assert other is not None
+    assert other.key not in sender
+    assert runtime.last_values_for(device_id)[other.key] == 2.0
+
+
+async def test_an_absent_room_sends_nothing_extra_when_the_sensor_goes_offline(motion_sensor):
+    runtime, sender, device_id, _occupancy = motion_sensor
+    await runtime.on_attribute(device_id, "1/1030/0", 0)
+    sender.sent.clear()
+
+    await runtime.set_online(device_id, False)
+
+    assert sender.keys() == [f"d{device_id}_online"]
+
+
+async def test_coming_back_online_does_not_restore_the_old_presence(motion_sensor):
+    """The next presence the sensor actually reports is what counts."""
+    runtime, sender, device_id, occupancy = motion_sensor
+    await runtime.on_attribute(device_id, "1/1030/0", 1)
+    await runtime.set_online(device_id, False)
+    sender.sent.clear()
+
+    await runtime.set_online(device_id, True)
+
+    assert sender.keys() == [f"d{device_id}_online"]
+    assert runtime.last_values_for(device_id)[occupancy] == 0.0
+    await runtime.on_attribute(device_id, "1/1030/0", 1)
+    assert sender.sent[-1] == (occupancy, 1.0, False)
+
+
+async def test_a_sensor_offline_at_startup_is_seeded_without_presence(motion_sensor):
+    runtime, sender, device_id, occupancy = motion_sensor
+
+    await runtime.seed_from_snapshot([_motion_sensor_snapshot(occupancy=1, available=False)])
+
+    assert runtime.last_values_for(device_id)[occupancy] == 0.0
+    assert sender.sent == []
+
+
+async def test_an_offline_snapshot_sends_the_fallback_for_a_known_signal(motion_sensor):
+    """Matter reports a lost node as a snapshot with `available: false`,
+    and its attributes still hold the last presence."""
+    runtime, sender, device_id, occupancy = motion_sensor
+    await runtime.on_node_snapshot(device_id, _motion_sensor_snapshot(occupancy=1))
+    assert runtime.last_values_for(device_id)[occupancy] == 1.0
+    sender.sent.clear()
+
+    await runtime.on_node_snapshot(device_id, _motion_sensor_snapshot(occupancy=1, available=False))
+
+    assert sender.sent == [(occupancy, 0.0, False)]
+    assert runtime.last_values_for(device_id)[occupancy] == 0.0

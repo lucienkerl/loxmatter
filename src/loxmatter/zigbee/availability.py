@@ -373,6 +373,11 @@ class AvailabilityChecker:
         `UdpSender.send` raises once its socket is closed."""
         if self._reported.get(address) == online:
             return
+        if not online:
+            # Before the handler, which takes the presence back: from here
+            # on, zigpy's remembered occupancy for this device is stale
+            # (design 2026-12-10).
+            self._source.note_offline(address)
         await self._handler.set_online(device_id, online)
         # Only after the handler returned: if it raised, the change is still
         # outstanding and the next sweep says it again.
